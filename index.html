@@ -893,7 +893,7 @@ function goHome(){
     db.ref('scores').onDisconnect().cancel();
     db.ref('answers').onDisconnect().cancel();
     db.ref('round').onDisconnect().cancel();
-    db.ref('state').update({ hostId: null, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false, hostQCount: 0, hostQUsed: null });
+    db.ref('state').update({ hostId: null, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false, hostQCount: 0, hostQUsed: null, hostQStartedAt: null });
     db.ref('players').remove();
     db.ref('scores').remove();
     db.ref('answers').remove();
@@ -972,7 +972,7 @@ function render(){
     document.getElementById('btn-become-host')?.addEventListener('click', async ()=>{
       await db.ref('state').transaction(current => {
         if(!current || !current.hostId){
-          return { ...(current||{}), hostId: ME.id, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false, hostQCount: 0, hostQUsed: null };
+          return { ...(current||{}), hostId: ME.id, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false, hostQCount: 0, hostQUsed: null, hostQStartedAt: null };
         }
         return current; // netko je u međuvremenu već postao voditelj, ne diraj
       });
@@ -984,7 +984,7 @@ function render(){
   }
 
   if(isHost){
-    db.ref('state').onDisconnect().update({ hostId: null, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false, hostQCount: 0, hostQUsed: null });
+    db.ref('state').onDisconnect().update({ hostId: null, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false, hostQCount: 0, hostQUsed: null, hostQStartedAt: null });
     db.ref('players').onDisconnect().remove();
     db.ref('scores').onDisconnect().remove();
     db.ref('answers').onDisconnect().remove();
@@ -1109,6 +1109,23 @@ function bindJoin(){
   });
 }
 
+function hostQTimerConfig(){
+  const timers = activeQuiz().timers || {};
+  const cfg = timers['hostq'];
+  return (cfg && cfg.on) ? cfg : null;
+}
+function getHostQRemainingSeconds(){
+  const cfg = hostQTimerConfig();
+  if(!cfg || !G.state.hostQStartedAt) return null;
+  const elapsed = (Date.now() - G.state.hostQStartedAt) / 1000;
+  return Math.max(0, Math.ceil(cfg.sec - elapsed));
+}
+function hostQTimerPillHTML(){
+  const remaining = getHostQRemainingSeconds();
+  if(remaining === null) return '';
+  return `<div class="timer-banner ${remaining<=5?'critical':''}" id="timer-pill">⏱️ <span id="timer-num">${remaining}</span></div>`;
+}
+
 function hostQuestionScreenHTML(isHostNow, isDisplay){
   const hq = G.state.hostQ || { text:'', items:[] };
   const revealed = !!G.state.hostQRevealed;
@@ -1118,42 +1135,26 @@ function hostQuestionScreenHTML(isHostNow, isDisplay){
     ${(hq.items||[]).map((it,i)=>`<div class="player-chip"><div class="name-row"><div class="avatar">${i+1}</div><div>${it}</div></div></div>`).join('')}
   </div>`;
 
+  // Igrači i veliki ekran uvijek odmah vide odgovore - samo voditelj ne vidi dok sam ne otkrije
   if(isDisplay){
-    if(revealed){
-      return `
-        <div class="stage">
-          <div class="eyebrow">🎤 Točni odgovori</div>
-          <div class="stage-q" style="font-size:clamp(24px,4vw,36px);">${hq.text}</div>
-          <div class="card stage-board" style="text-align:left; margin-top:10px;">
-            ${(hq.items||[]).map((it,i)=>`<div class="player-chip"><div class="name-row"><div class="avatar">${i+1}</div><div>${it}</div></div></div>`).join('')}
-          </div>
-        </div>
-      `;
-    }
     return `
       <div class="stage">
         <div class="eyebrow">🎤 Pitanje za voditelja</div>
-        <div class="stage-q">${hq.text}</div>
-        <p class="sub">Voditelj odgovara naglas!</p>
+        <div class="stage-q" style="font-size:clamp(24px,4vw,36px);">${hq.text}</div>
+        <p class="sub">Voditelj odgovara naglas - pratite popis!</p>
+        <div class="card stage-board" style="text-align:left; margin-top:10px;">
+          ${(hq.items||[]).map((it,i)=>`<div class="player-chip"><div class="name-row"><div class="avatar">${i+1}</div><div>${it}</div></div></div>`).join('')}
+        </div>
       </div>
     `;
   }
   if(!isHostNow){
-    if(revealed){
-      return `
-        <div style="padding-top:20px; text-align:center;">
-          <div class="eyebrow">🎤 Točni odgovori</div>
-          <h1 class="title-hero" style="font-size:22px;">${hq.text}</h1>
-          ${itemsList}
-          <p class="sub" style="margin-top:14px;">Prati je li voditelj sve pogodio! 👀</p>
-        </div>
-      `;
-    }
     return `
-      <div style="padding-top:40px; text-align:center;">
-        <div class="big-emoji pop-in">🎤</div>
-        <h1 class="title-hero">Voditelj odgovara naglas!</h1>
-        <p class="sub">${hq.text}</p>
+      <div style="padding-top:20px; text-align:center;">
+        <div class="eyebrow">🎤 Voditelj odgovara naglas!</div>
+        <h1 class="title-hero" style="font-size:22px;">${hq.text}</h1>
+        ${itemsList}
+        <p class="sub" style="margin-top:14px;">Prati je li voditelj sve pogodio! 👀</p>
       </div>
     `;
   }
@@ -1161,6 +1162,7 @@ function hostQuestionScreenHTML(isHostNow, isDisplay){
     return `
       <div style="padding-top:20px; text-align:center;">
         <div class="eyebrow">🎤 Pitanje za voditelja <span class="badge-host">HOST</span></div>
+        ${hostQTimerPillHTML()}
         <div class="big-emoji pop-in">🎤</div>
         <h1 class="title-hero">${hq.text}</h1>
         <p class="sub">Reci naglas koliko god se sjetiš, pa klikni Odgovori.</p>
@@ -1217,6 +1219,7 @@ async function triggerHostQuestion(returnState, preferHard){
     hostQReturn: returnState,
     hostQRevealed: false,
     hostQCount: (G.state.hostQCount || 0) + 1,
+    hostQStartedAt: firebase.database.ServerValue.TIMESTAMP,
     ['hostQUsed/' + pickId]: true
   });
   return true;
@@ -1319,6 +1322,7 @@ function hostScreenHTML(state, players, scores){
           ${timerRow('open', 'Klasično', 30)}
           ${timerRow('num', 'Procjena broja', 25)}
           ${timerRow('clues', 'Natuknice', 45)}
+          ${quiz.partyMode ? timerRow('hostq', '🎤 Pitanje za voditelja', 30) : ''}
           <p class="sub" style="text-align:center; margin-top:8px;">Postavke se spremaju automatski.</p>
           ${quiz.partyMode ? `<p class="sub" style="text-align:center; margin-top:10px;">🎤 Party mod: pitanja za voditelja se ubacuju sama, s vremena na vrijeme.</p>` : ''}
         </div>
@@ -1848,7 +1852,8 @@ function init(){
       hostQReturn: raw.hostQReturn || null,
       hostQRevealed: !!raw.hostQRevealed,
       hostQCount: typeof raw.hostQCount === 'number' ? raw.hostQCount : 0,
-      hostQUsed: raw.hostQUsed || {}
+      hostQUsed: raw.hostQUsed || {},
+      hostQStartedAt: raw.hostQStartedAt || null
     };
     const qChanged = newState.qIndex !== G.state.qIndex;
     G.state = newState;
@@ -1865,6 +1870,27 @@ function init(){
   }, 30000);
 
   setInterval(async ()=>{
+    if(G.state.phase === 'hostq'){
+      const isHostNow = ME && ME.role !== 'display' && G.state.hostId === ME.id;
+      if(isHostNow && !G.state.hostQRevealed){
+        const remainingHQ = getHostQRemainingSeconds();
+        const el = document.getElementById('timer-num');
+        if(remainingHQ !== null && el){
+          el.textContent = remainingHQ;
+          const pill = document.getElementById('timer-pill');
+          if(pill) pill.classList.toggle('critical', remainingHQ <= 5);
+        }
+        if(remainingHQ !== null && remainingHQ <= 0){
+          const key = 'hostq:' + (G.state.hostQ ? G.state.hostQ.text : '');
+          if(autoClosedFor !== key){
+            autoClosedFor = key;
+            db.ref('state/hostQRevealed').set(true);
+          }
+        }
+      }
+      return;
+    }
+
     const isCluesQuestion = G.state.phase === 'question' && (activeQuiz().questions[G.state.qIndex]||{}).type === 'clues';
     const iAmPlayingClues = isCluesQuestion && ME && ME.role === 'player' && G.state.hostId !== ME.id;
 
