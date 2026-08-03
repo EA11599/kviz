@@ -381,7 +381,8 @@ const G = {
   round: {},     // bodovi za TRENUTNO pitanje (state.qIndex)
   quizzes: {},   // svi kvizovi iz baze: { quizId: { title, questions:[...] } }
   hostTrivia: {}, // zajednička baza "nabroji..." pitanja za voditelja (party mod)
-  presence: {}    // odvojena evidencija tko je trenutno spojen (id -> true), NE dio players zapisa
+  presence: {},   // odvojena evidencija tko je trenutno spojen (id -> true), NE dio players zapisa
+  playerClues: {} // za natuknice: { pid: { cluesOpen, startedAt } } za TRENUTNO pitanje - svaki igrač sam za sebe
 };
 let currentQRefs = null; // { answersRef, roundRef } - da ih možemo odspojiti pri promjeni pitanja
 
@@ -403,6 +404,30 @@ function getRemainingSeconds(){
   if(!cfg || !G.state.questionStartedAt) return null;
   const elapsed = (Date.now() - G.state.questionStartedAt) / 1000;
   return Math.max(0, Math.ceil(cfg.sec - elapsed));
+}
+
+// --- Natuknice: svaki igrač ima svoj vlastiti tempo/timer ---
+function myClueState(){
+  return (G.playerClues && G.playerClues[ME.id]) || { cluesOpen: 1, startedAt: null };
+}
+function clueTimerConfig(){
+  const timers = activeQuiz().timers || {};
+  const cfg = timers['clues'];
+  return (cfg && cfg.on) ? cfg : null;
+}
+function clueRemainingSecondsFor(clueState){
+  const cfg = clueTimerConfig();
+  if(!cfg || !clueState || !clueState.startedAt) return null;
+  const elapsed = (Date.now() - clueState.startedAt) / 1000;
+  return Math.max(0, Math.ceil(cfg.sec - elapsed));
+}
+function ensureMyClueState(qIndex){
+  if(G.playerClues[ME.id]) return;
+  db.ref('playerClues/' + qIndex + '/' + ME.id).set({ cluesOpen: 1, startedAt: firebase.database.ServerValue.TIMESTAMP });
+}
+function openNextClueForMe(qIndex, current){
+  const next = Math.min((current.cluesOpen||1) + 1, 5);
+  db.ref('playerClues/' + qIndex + '/' + ME.id).set({ cluesOpen: next, startedAt: firebase.database.ServerValue.TIMESTAMP });
 }
 function questionTypeBadgeHTML(q){
   if(!q) return '';
@@ -533,14 +558,18 @@ function attachQuestionListeners(qIndex){
   if(currentQRefs){
     currentQRefs.answersRef.off();
     currentQRefs.roundRef.off();
+    currentQRefs.cluesRef.off();
   }
   G.answers = {};
   G.round = {};
+  G.playerClues = {};
   const answersRef = db.ref('answers/' + qIndex);
   const roundRef = db.ref('round/' + qIndex);
+  const cluesRef = db.ref('playerClues/' + qIndex);
   answersRef.on('value', snap => { G.answers = snap.val() || {}; render(); });
   roundRef.on('value', snap => { G.round = snap.val() || {}; render(); });
-  currentQRefs = { answersRef, roundRef };
+  cluesRef.on('value', snap => { G.playerClues = snap.val() || {}; render(); });
+  currentQRefs = { answersRef, roundRef, cluesRef };
 }
 
 const LOBBY_TIMEOUT_MS = 5 * 60 * 1000; // 5 min - toliko igrač smije čekati u lobiju prije brisanja
@@ -685,6 +714,19 @@ async function toggleGrade(qIndex, pid){
   await db.ref('scores').set(scores);
 }
 
+// Kod natuknica - svaki igrač koji još nije odgovorio, sa SVOJIM brojem otvorenih natuknica i preostalim vremenom
+function cluePlayerListHTML(players){
+  const ids = Object.keys(players).filter(pid => G.answers[pid] === undefined);
+  if(ids.length === 0) return '<div class="center-note" style="padding:8px;">Svi su odgovorili ili im je isteklo vrijeme.</div>';
+  return ids.map(pid=>{
+    const name = players[pid].name || 'Igrač';
+    const cs = (G.playerClues && G.playerClues[pid]) || { cluesOpen: 1 };
+    const remaining = clueRemainingSecondsFor(cs);
+    const timeTxt = remaining === null ? '' : ` · ⏱️ ${remaining}s`;
+    return `<div class="player-chip"><div class="name-row"><div class="avatar">${initials(name)}</div><div>${name}</div></div><div style="color:var(--muted); font-size:13px;">${cs.cluesOpen||1}/5${timeTxt}</div></div>`;
+  }).join('');
+}
+
 function answeredStatusHTML(players){
   const ids = Object.keys(players);
   if(ids.length === 0) return '<div class="center-note" style="padding:8px;">Nema igrača.</div>';
@@ -796,6 +838,7 @@ async function resetGame(){
   await db.ref('answers').set(null);
   await db.ref('round').set(null);
   await db.ref('presence').set(null);
+  await db.ref('playerClues').set(null);
 }
 
 let scoreboardOpen = false;
@@ -850,7 +893,7 @@ function goHome(){
     db.ref('scores').onDisconnect().cancel();
     db.ref('answers').onDisconnect().cancel();
     db.ref('round').onDisconnect().cancel();
-    db.ref('state').update({ hostId: null, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false });
+    db.ref('state').update({ hostId: null, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false, hostQCount: 0, hostQUsed: null });
     db.ref('players').remove();
     db.ref('scores').remove();
     db.ref('answers').remove();
@@ -873,8 +916,9 @@ function render(){
   const activeEl = document.activeElement;
   const typingInInput = activeEl && (activeEl.id === 'text-input' || activeEl.id === 'num-input' || activeEl.id === 'name-input' || activeEl.classList.contains('timer-sec'));
   const myAnswered = (ME && G.answers[ME.id] !== undefined);
+  const myClueCount = (ME && G.playerClues && G.playerClues[ME.id] && G.playerClues[ME.id].cluesOpen) || 0;
   const timeUpNow = !!(getTimerConfig() && getRemainingSeconds() <= 0);
-  const currentKey = (ME ? ME.id + ':' + ME.role : 'none') + ':' + G.state.phase + ':' + G.state.qIndex + ':' + G.state.cluesOpen + ':' + myAnswered + ':' + timeUpNow + ':' + !!G.state.hostQRevealed;
+  const currentKey = (ME ? ME.id + ':' + ME.role : 'none') + ':' + G.state.phase + ':' + G.state.qIndex + ':' + myClueCount + ':' + myAnswered + ':' + timeUpNow + ':' + !!G.state.hostQRevealed;
   if(typingInInput && currentKey === lastRenderKey){
     return; // ništa relevantno za ovaj ekran se nije promijenilo - ne diraj input dok korisnik piše
   }
@@ -928,7 +972,7 @@ function render(){
     document.getElementById('btn-become-host')?.addEventListener('click', async ()=>{
       await db.ref('state').transaction(current => {
         if(!current || !current.hostId){
-          return { ...(current||{}), hostId: ME.id, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false };
+          return { ...(current||{}), hostId: ME.id, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false, hostQCount: 0, hostQUsed: null };
         }
         return current; // netko je u međuvremenu već postao voditelj, ne diraj
       });
@@ -940,7 +984,7 @@ function render(){
   }
 
   if(isHost){
-    db.ref('state').onDisconnect().update({ hostId: null, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false });
+    db.ref('state').onDisconnect().update({ hostId: null, phase: 'lobby', qIndex: 0, cluesOpen: 1, hostQ: null, hostQReturn: null, hostQRevealed: false, hostQCount: 0, hostQUsed: null });
     db.ref('players').onDisconnect().remove();
     db.ref('scores').onDisconnect().remove();
     db.ref('answers').onDisconnect().remove();
@@ -1011,7 +1055,7 @@ function joinScreenHTML(){
       </button>
       <div class="card" id="name-form" style="display:${joinStep==='name-entry'?'block':'none'};">
         <div style="margin-bottom:12px; font-weight:600; font-size:14px; color:var(--muted);">Kako se zoveš?</div>
-        <input type="text" id="name-input" placeholder="npr. Ana" maxlength="16" autocomplete="off" value="${joinNameDraft}">
+        <input type="text" id="name-input" placeholder="npr. Eugen" maxlength="16" autocomplete="off" value="${joinNameDraft}">
       </div>
       <div style="text-align:center; margin-top:22px;">
         <a href="admin.html" target="_blank" rel="noopener" style="color:var(--muted); font-size:12px; text-decoration:none;">⚙️ Upravljanje pitanjima (admin)</a>
@@ -1156,24 +1200,40 @@ function bindHostQuestion(isHostNow){
 }
 
 // returnState npr. { phase:'lobby' } ili { phase:'reveal', qIndex:3 } ili { phase:'question', qIndex:4 } ili { phase:'end' }
-async function triggerHostQuestion(returnState){
-  const ids = Object.keys(G.hostTrivia);
-  if(ids.length === 0) return false;
-  const pick = G.hostTrivia[ids[Math.floor(Math.random()*ids.length)]];
+async function triggerHostQuestion(returnState, preferHard){
+  const used = G.state.hostQUsed || {};
+  const unusedIds = Object.keys(G.hostTrivia).filter(id => !used[id]);
+  if(unusedIds.length === 0) return false; // ponestalo neponovljenih pitanja - jednostavno preskoči
+  let pool = unusedIds;
+  if(preferHard){
+    const hardIds = unusedIds.filter(id => G.hostTrivia[id].hard);
+    if(hardIds.length > 0) pool = hardIds;
+  }
+  const pickId = pool[Math.floor(Math.random()*pool.length)];
+  const pick = G.hostTrivia[pickId];
   await db.ref('state').update({
     phase: 'hostq',
     hostQ: { text: pick.text, items: pick.items || [] },
     hostQReturn: returnState,
-    hostQRevealed: false
+    hostQRevealed: false,
+    hostQCount: (G.state.hostQCount || 0) + 1,
+    ['hostQUsed/' + pickId]: true
   });
   return true;
 }
 
 // Nakon svakog pitanja/pauze - 10% šanse da se ubaci nasumično pitanje za voditelja prije nego se ide dalje
 async function advanceQuiz(targetQIndex, isEnd){
-  const canInject = activeQuiz().partyMode && Object.keys(G.hostTrivia).length > 0;
-  if(canInject && Math.random() < 0.1){
-    const injected = await triggerHostQuestion(isEnd ? { phase:'end' } : { phase:'question', qIndex: targetQIndex });
+  const totalQ = activeQuiz().questions.length;
+  const nearEnd = isEnd || targetQIndex >= totalQ - 1;
+  const hasTrivia = Object.keys(G.hostTrivia).length > 0;
+  const canInject = activeQuiz().partyMode && hasTrivia;
+  const noneYet = (G.state.hostQCount || 0) === 0;
+  const mustForce = canInject && noneYet && nearEnd; // garancija: barem jednom u kvizu
+  const preferHard = noneYet && (isEnd || targetQIndex >= totalQ - 2); // vjerojatno će ostati na manje od 2 -> teže pitanje
+
+  if(canInject && (mustForce || Math.random() < 0.15)){
+    const injected = await triggerHostQuestion(isEnd ? { phase:'end' } : { phase:'question', qIndex: targetQIndex }, preferHard);
     if(injected) return;
   }
   if(isEnd){
@@ -1302,24 +1362,24 @@ function hostScreenHTML(state, players, scores){
     }
     const answered = Object.keys(G.answers).length;
     const cluesBlock = q.type === 'clues' ? `
-      <div class="card">        <div class="qcount">Otvorene natuknice (${state.cluesOpen}/5)</div>
-        <div class="players-list" style="margin-bottom:12px;">
-          ${q.clues.slice(0, state.cluesOpen).map((c,i)=>`<div class="player-chip"><div class="name-row"><div class="avatar">${i+1}</div><div>${c}</div></div></div>`).join('')}
-        </div>
-        <button class="teal" id="btn-open-clue" ${state.cluesOpen>=5?'disabled':''}>Otvori sljedeću natuknicu 🔍</button>
+      <div class="card">
+        <div class="qcount">Napredak igrača (svatko svojim tempom)</div>
+        ${cluePlayerListHTML(players)}
       </div>
     ` : '';
     return `
       <div style="padding-top:12px;">
         <div class="eyebrow">Pitanje ${state.qIndex+1} / ${activeQuiz().questions.length} <span class="badge-host">HOST</span></div>
-        ${timerPillHTML()}
+        ${q.type !== 'clues' ? timerPillHTML() : ''}
         <h1 class="title-hero" style="font-size:26px;">${q.text}</h1>
         ${questionTypeBadgeHTML(q)}
         ${cluesBlock}
+        ${q.type !== 'clues' ? `
         <div class="card">
           <div class="qcount">Tko je odgovorio</div>
           ${answeredStatusHTML(players)}
         </div>
+        ` : ''}
       </div>
       <div class="footer-bar"><div class="inner">
         <button class="primary" id="btn-reveal">Zatvori pitanje i pokaži rezultate 🎯</button>
@@ -1434,9 +1494,6 @@ function bindHost(state){
   document.getElementById('btn-start')?.addEventListener('click', ()=>{
     advanceQuiz(0, false);
   });
-  document.getElementById('btn-open-clue')?.addEventListener('click', ()=>{
-    db.ref('state').update({ cluesOpen: Math.min(state.cluesOpen + 1, 5), questionStartedAt: firebase.database.ServerValue.TIMESTAMP });
-  });
   document.getElementById('btn-reveal')?.addEventListener('click', async ()=>{
     await scoreQuestion(state.qIndex);
     db.ref('state').update({ phase:'reveal' });
@@ -1484,16 +1541,17 @@ function playerScreenHTML(state, players, scores){
       return breakScreenHTML(q, players, scores, { meId: ME.id, qIndex: state.qIndex });
     }
     const myScore = scores[ME.id] || 0;
-    const scoreLine = `<div class="row" style="margin-bottom:4px;"><div class="eyebrow" style="margin-bottom:0;">Pitanje ${state.qIndex+1} / ${activeQuiz().questions.length}</div><div class="score-pill">🏆 ${myScore}</div></div>${timerPillHTML()}`;
+    const scoreLine = `<div class="row" style="margin-bottom:4px;"><div class="eyebrow" style="margin-bottom:0;">Pitanje ${state.qIndex+1} / ${activeQuiz().questions.length}</div><div class="score-pill">🏆 ${myScore}</div></div>${q.type !== 'clues' ? timerPillHTML() : ''}`;
     const already = G.answers[ME.id];
-    const timeUp = getTimerConfig() && getRemainingSeconds() <= 0;
+    const timeUp = q.type !== 'clues' && getTimerConfig() && getRemainingSeconds() <= 0;
     if(already !== undefined){
+      const timedOut = !!already.timedOut;
       return `
         <div style="padding-top:20px;">
           ${scoreLine}
           <div style="text-align:center; padding-top:20px;">
-            <div class="big-emoji pop-in">🙌</div>
-            <h1 class="title-hero">Odgovor poslan!</h1>
+            <div class="big-emoji pop-in">${timedOut ? '⏰' : '🙌'}</div>
+            <h1 class="title-hero">${timedOut ? 'Vrijeme isteklo!' : 'Odgovor poslan!'}</h1>
             <p class="sub">Čekaj da ${hostName} zatvori pitanje i pokaže rezultate.</p>
           </div>
         </div>
@@ -1551,14 +1609,21 @@ function playerScreenHTML(state, players, scores){
         </div></div>
       `;
     } else {
-      const clues = q.clues.slice(0, state.cluesOpen).map((c,i)=>`<div class="player-chip"><div class="name-row"><div class="avatar">${i+1}</div><div>${c}</div></div></div>`).join('');
+      ensureMyClueState(state.qIndex);
+      const myClues = myClueState();
+      const myOpen = myClues.cluesOpen || 1;
+      const myRemaining = clueRemainingSecondsFor(myClues);
+      const cluesShown = q.clues.slice(0, myOpen).map((c,i)=>`<div class="player-chip"><div class="name-row"><div class="avatar">${i+1}</div><div>${c}</div></div></div>`).join('');
+      const timerHTML = myRemaining !== null ? `<div class="timer-banner ${myRemaining<=5?'critical':''}" id="timer-pill">⏱️ <span id="timer-num">${myRemaining}</span></div>` : '';
       return `
         <div style="padding-top:12px;">
           ${scoreLine}
           <h1 class="title-hero" style="font-size:24px;">${q.text}</h1>
           ${questionTypeBadgeHTML(q)}
-          <p class="sub">Vrijedi ${6 - state.cluesOpen} ${(6-state.cluesOpen)===1?'bod':'boda'} ako sad pogodiš.</p>
-          <div class="players-list" style="margin-bottom:14px;">${clues}</div>
+          ${timerHTML}
+          <p class="sub">Vrijedi ${6 - myOpen} ${(6-myOpen)===1?'bod':'boda'} ako sad pogodiš.</p>
+          <div class="players-list" style="margin-bottom:14px;">${cluesShown}</div>
+          ${myOpen < 5 ? `<button class="ghost" id="btn-my-next-clue" style="margin-bottom:14px; width:100%;">Otvori sljedeću natuknicu 🔍 (manje bodova)</button>` : ''}
           <div class="card">
             <input type="text" id="text-input" placeholder="Tvoj pogodak" autocomplete="off">
           </div>
@@ -1640,12 +1705,15 @@ function bindPlayer(state){
     textBtn.disabled = true;
     const payload = { value: val, ts: firebase.database.ServerValue.TIMESTAMP };
     if(activeQuiz().questions[state.qIndex].type === 'clues'){
-      payload.cluesOpen = state.cluesOpen;
+      payload.cluesOpen = myClueState().cluesOpen || 1;
     }
     db.ref('answers/' + state.qIndex + '/' + ME.id).set(payload);
   });
   document.getElementById('btn-opt-out')?.addEventListener('click', ()=>{
     db.ref('answers/' + state.qIndex + '/' + ME.id).set({ optOut: true, value: null, ts: firebase.database.ServerValue.TIMESTAMP });
+  });
+  document.getElementById('btn-my-next-clue')?.addEventListener('click', ()=>{
+    openNextClueForMe(state.qIndex, myClueState());
   });
 }
 
@@ -1687,20 +1755,21 @@ function displayScreenHTML(state, players, scores){
     } else if(q.type === 'open'){
       opts = `<p class="sub">Igrači upisuju odgovor na mobitelu${q.special ? ' · ⭐ posebna kategorija' : ''}</p>`;
     } else {
-      const clues = q.clues.slice(0, state.cluesOpen).map((c,i)=>`<div class="mc-btn" style="pointer-events:none;"><strong>${i+1}.</strong> ${c}</div>`).join('');
-      opts = `<div class="stage-options single-col">${clues}</div><p class="sub" style="margin-top:14px;">Vrijedi ${6 - state.cluesOpen} ${(6-state.cluesOpen)===1?'bod':'boda'} za pogodak sad</p>`;
+      opts = `<div class="card stage-board" style="text-align:left;">${cluePlayerListHTML(players)}</div><p class="sub" style="margin-top:14px;">Svaki igrač otvara natuknice svojim tempom</p>`;
     }
     return `
       <div class="stage">
         <div class="eyebrow">Pitanje ${state.qIndex+1} / ${activeQuiz().questions.length}</div>
-        ${timerPillHTML()}
+        ${q.type !== 'clues' ? timerPillHTML() : ''}
         ${questionTypeBadgeHTML(q)}
         <div class="stage-q">${q.text}</div>
         ${opts}
+        ${q.type !== 'clues' ? `
         <div class="card stage-board" style="margin-top:20px;">
           <div style="font-weight:600; font-size:14px; color:var(--muted); margin-bottom:10px;">Tko je odgovorio</div>
           ${answeredStatusHTML(players)}
         </div>
+        ` : ''}
       </div>
     `;
   }
@@ -1777,7 +1846,9 @@ function init(){
       questionStartedAt: raw.questionStartedAt || null,
       hostQ: raw.hostQ || null,
       hostQReturn: raw.hostQReturn || null,
-      hostQRevealed: !!raw.hostQRevealed
+      hostQRevealed: !!raw.hostQRevealed,
+      hostQCount: typeof raw.hostQCount === 'number' ? raw.hostQCount : 0,
+      hostQUsed: raw.hostQUsed || {}
     };
     const qChanged = newState.qIndex !== G.state.qIndex;
     G.state = newState;
@@ -1794,29 +1865,42 @@ function init(){
   }, 30000);
 
   setInterval(async ()=>{
+    const isCluesQuestion = G.state.phase === 'question' && (activeQuiz().questions[G.state.qIndex]||{}).type === 'clues';
+    const iAmPlayingClues = isCluesQuestion && ME && ME.role === 'player' && G.state.hostId !== ME.id;
+
+    let remaining = null;
+    if(iAmPlayingClues){
+      remaining = clueRemainingSecondsFor(myClueState());
+    } else if(!isCluesQuestion){
+      remaining = getRemainingSeconds();
+    }
+
     const el = document.getElementById('timer-num');
-    const remaining = getRemainingSeconds();
-    if(remaining === null) return;
-    if(el){
+    if(remaining !== null && el){
       el.textContent = remaining;
       const pill = document.getElementById('timer-pill');
       if(pill) pill.classList.toggle('critical', remaining <= 5);
     }
-    if(remaining <= 0){
+
+    if(remaining !== null && remaining <= 0){
       render(); // forsira pravi render da se ekran promijeni (npr. "vrijeme isteklo")
-      if(ME && G.state.hostId === ME.id && G.state.phase === 'question'){
-        const q = activeQuiz().questions[G.state.qIndex];
-        if(q && q.type === 'clues' && G.state.cluesOpen < 5){
-          const clueKey = G.state.qIndex + ':' + G.state.cluesOpen;
-          if(autoClueAdvancedFor !== clueKey){
-            autoClueAdvancedFor = clueKey;
-            db.ref('state').update({ cluesOpen: G.state.cluesOpen + 1, questionStartedAt: firebase.database.ServerValue.TIMESTAMP });
+
+      if(iAmPlayingClues && G.answers[ME.id] === undefined){
+        const myClues = myClueState();
+        const myOpen = myClues.cluesOpen || 1;
+        const myKey = G.state.qIndex + ':' + ME.id + ':' + myOpen;
+        if(autoClueAdvancedFor !== myKey){
+          autoClueAdvancedFor = myKey;
+          if(myOpen < 5){
+            openNextClueForMe(G.state.qIndex, myClues);
+          } else {
+            db.ref('answers/' + G.state.qIndex + '/' + ME.id).set({ timedOut: true, value: null, cluesOpen: 5, ts: firebase.database.ServerValue.TIMESTAMP });
           }
-        } else if(autoClosedFor !== G.state.qIndex){
-          autoClosedFor = G.state.qIndex;
-          await scoreQuestion(G.state.qIndex);
-          db.ref('state').update({ phase:'reveal' });
         }
+      } else if(!isCluesQuestion && ME && G.state.hostId === ME.id && G.state.phase === 'question' && autoClosedFor !== G.state.qIndex){
+        autoClosedFor = G.state.qIndex;
+        await scoreQuestion(G.state.qIndex);
+        db.ref('state').update({ phase:'reveal' });
       }
     }
   }, 1000);
