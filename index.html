@@ -7,6 +7,12 @@
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
 <link rel="apple-touch-icon" href="favicon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#071A38">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kviz">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -334,6 +340,7 @@
 <div id="modal-root"></div>
 <div class="toast" id="toast"></div>
 
+<script src="qrcode.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
 <script src="config.js"></script>
@@ -543,6 +550,81 @@ function maybeFireEffects(state, isHost, isDisplay){
 
 
 function uid(){ return Math.random().toString(36).slice(2,10); }
+
+/* Nastavak igre: prijava (igrač / veliki ekran) pamti se na uređaju, pa refresh ili
+   zatvorena kartica ne odjavljuje. Voditelj se namjerno ne vraća: kad se voditelj
+   odspoji, igra se briše (postojeća odluka). */
+const SESSION_KEY = 'predigra_session';
+const SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+const loadedParts = { state:false, players:false, presence:false };
+let sessionRestoreDone = false;
+function hasSavedSession(){
+  try{ return !!localStorage.getItem(SESSION_KEY); }catch(e){ return false; }
+}
+function saveSession(){
+  try{
+    if(ME && (ME.role === 'player' || ME.role === 'display')){
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ id: ME.id, name: ME.name, role: ME.role, ts: Date.now() }));
+    }
+  }catch(e){}
+}
+function clearSession(){ try{ localStorage.removeItem(SESSION_KEY); }catch(e){} }
+/* --- QR kod za pridruživanje i instalacija kao aplikacija --- */
+function joinUrl(){
+  return location.href.split('#')[0].split('?')[0].replace(/index\.html$/, '');
+}
+function qrSvgHTML(){
+  try{
+    const q = qrcode(0, 'M');
+    q.addData(joinUrl());
+    q.make();
+    return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  }catch(e){ return ''; }
+}
+let deferredInstall = null;
+function isStandalone(){
+  return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+}
+function installBoxHTML(){
+  if(isStandalone() || window.innerWidth >= 700) return '';
+  if(deferredInstall){
+    return '<button class="ghost" id="btn-install" style="margin-top:10px;">📲 Instaliraj kao aplikaciju</button>';
+  }
+  if(/iphone|ipad|ipod/i.test(navigator.userAgent)){
+    return '<div style="margin-top:14px; text-align:center; color:var(--muted); font-size:13px; line-height:1.45;">📲 Želiš ikonu na zaslonu? U Safariju: <strong>Podijeli → Dodaj na početni zaslon</strong>.</div>';
+  }
+  return '';
+}
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstall = e;
+  if(!ME) render();
+});
+window.addEventListener('appinstalled', () => { deferredInstall = null; if(!ME) render(); });
+if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(()=>{}); });
+}
+
+function tryRestoreSession(){
+  if(sessionRestoreDone) return;
+  if(!(loadedParts.state && loadedParts.players && loadedParts.presence)) return;
+  sessionRestoreDone = true;
+  if(ME) return;
+  let sess = null;
+  try{ sess = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); }catch(e){}
+  if(!sess || !sess.id || !sess.ts || Date.now() - sess.ts > SESSION_MAX_AGE_MS){ clearSession(); return; }
+  if(sess.role === 'display'){
+    ME = { id: sess.id, name: null, role: 'display' };
+    saveSession();
+    return;
+  }
+  if(sess.role === 'player' && G.players[sess.id] && G.state.hostId !== sess.id){
+    ME = { id: sess.id, name: G.players[sess.id].name || sess.name || 'Igrač', role: 'player' };
+    saveSession();
+    return;
+  }
+  clearSession(); // igra je u međuvremenu resetirana ili je igrač uklonjen
+}
 function initials(name){ return (name||'?').trim().slice(0,2).toUpperCase(); }
 function toast(msg){
   const t = document.getElementById('toast');
@@ -552,8 +634,7 @@ function toast(msg){
   setTimeout(()=> t.classList.remove('show'), 1800);
 }
 
-/* ME se namjerno NE sprema (npr. u localStorage) - refresh stranice
-   mora tražiti ponovnu prijavu, kako smo se dogovorili. */
+/* ME se sprema u localStorage (saveSession) pa igra nastavlja nakon refresha. */
 function attachQuestionListeners(qIndex){
   if(currentQRefs){
     currentQRefs.answersRef.off();
@@ -609,7 +690,7 @@ function activePlayers(players){
   Object.keys(players).forEach(pid=>{
     const p = players[pid];
     const joined = p.joined || 0;
-    if(now - joined < LOBBY_TIMEOUT_MS){ result[pid] = p; }
+    if(now - joined < LOBBY_TIMEOUT_MS || G.presence[pid]){ result[pid] = p; }
   });
   return result;
 }
@@ -621,7 +702,7 @@ function cleanupStaleLobbyPlayers(){
   Object.keys(G.players).forEach(pid=>{
     if(pid === G.state.hostId) return; // nikad ne briši voditelja
     const joined = G.players[pid].joined || 0;
-    if(now - joined > LOBBY_TIMEOUT_MS){
+    if(now - joined > LOBBY_TIMEOUT_MS && !G.presence[pid]){
       db.ref('players/' + pid).remove();
       db.ref('presence/' + pid).remove();
     }
@@ -904,6 +985,7 @@ function goHome(){
     db.ref('presence/' + ME.id).onDisconnect().cancel();
     db.ref('presence/' + ME.id).remove();
   }
+  clearSession();
   ME = null;
   render();
 }
@@ -930,6 +1012,12 @@ function render(){
   const boardBtn = document.getElementById('btn-board');
   boardBtn.style.display = (ME && ME.role !== 'display') ? 'flex' : 'none';
   renderScoreboardModal();
+
+  if(!ME && !sessionRestoreDone && hasSavedSession()){
+    app.style.maxWidth = '460px';
+    app.innerHTML = '<div class="center-note" style="padding-top:60px;">Spajanje na igru...</div>';
+    return;
+  }
 
   if(!ME){
     app.style.maxWidth = '460px';
@@ -959,6 +1047,7 @@ function render(){
 
   if(ME.role === 'player' && ME.id !== G.state.hostId && wasInGame && !G.players[ME.id]){
     wasInGame = false;
+    clearSession();
     ME = null;
     render();
     return;
@@ -1057,6 +1146,7 @@ function joinScreenHTML(){
         <div style="margin-bottom:12px; font-weight:600; font-size:14px; color:var(--muted);">Kako se zoveš?</div>
         <input type="text" id="name-input" placeholder="npr. Eugen" maxlength="16" autocomplete="off" value="${joinNameDraft}">
       </div>
+      ${installBoxHTML()}
       <div style="text-align:center; margin-top:22px;">
         <a href="admin.html" target="_blank" rel="noopener" style="color:var(--muted); font-size:12px; text-decoration:none;">⚙️ Upravljanje pitanjima (admin)</a>
       </div>
@@ -1098,13 +1188,25 @@ function bindJoin(){
       joinStep = 'select';
       joinNameDraft = '';
       ME = { id: useId, name, role: 'player' };
+      saveSession();
       render();
     };
     btn?.addEventListener('click', doJoin);
     input.addEventListener('keydown', e=>{ if(e.key==='Enter') doJoin(); });
   }
+  const installBtn = document.getElementById('btn-install');
+  if(installBtn){
+    installBtn.addEventListener('click', async ()=>{
+      if(!deferredInstall) return;
+      deferredInstall.prompt();
+      try{ await deferredInstall.userChoice; }catch(e){}
+      deferredInstall = null;
+      render();
+    });
+  }
   document.getElementById('btn-role-display').addEventListener('click', ()=>{
     ME = { id: uid(), name: null, role: 'display' };
+    saveSession();
     render();
   });
 }
@@ -1734,6 +1836,14 @@ function displayScreenHTML(state, players, scores){
         <div class="eyebrow">Predigra kviz</div>
         <h1 class="title-hero" style="font-size:clamp(30px,5vw,50px);">${activeQuiz().title || 'Predigra kviz'}</h1>
         <p class="sub">Čekamo da voditelj pokrene igru...</p>
+        <div class="card" style="display:flex; align-items:center; gap:18px; text-align:left; margin-bottom:14px;">
+          <div style="flex:0 0 150px; width:150px; border-radius:10px; overflow:hidden; background:#fff; line-height:0;">${qrSvgHTML()}</div>
+          <div>
+            <div style="font-weight:700; font-size:18px; color:var(--text);">Pridruži se skeniranjem</div>
+            <div style="color:var(--muted); font-size:14px; margin-top:4px;">Uperi kameru mobitela u kod, otvori poveznicu i odaberi „Igram na mobitelu".</div>
+            <div style="color:var(--muted); font-size:12px; margin-top:8px; word-break:break-all;">${joinUrl()}</div>
+          </div>
+        </div>
         <div class="card stage-board">
           <div class="row" style="margin-bottom:10px;">
             <div style="font-weight:600; font-size:14px; color:var(--muted);">Igrači u lobiju</div>
@@ -1827,7 +1937,7 @@ function init(){
   }, { once: true });
 
   window.addEventListener('beforeunload', function(e){
-    if(ME){
+    if(ME && G.state.hostId === ME.id){
       e.preventDefault();
       e.returnValue = '';
       return '';
@@ -1836,8 +1946,8 @@ function init(){
 
   db.ref('quizzes').on('value', snap => { G.quizzes = snap.val() || {}; render(); });
   db.ref('hostTrivia').on('value', snap => { G.hostTrivia = snap.val() || {}; render(); });
-  db.ref('presence').on('value', snap => { G.presence = snap.val() || {}; render(); });
-  db.ref('players').on('value', snap => { G.players = snap.val() || {}; render(); });
+  db.ref('presence').on('value', snap => { G.presence = snap.val() || {}; loadedParts.presence = true; tryRestoreSession(); render(); });
+  db.ref('players').on('value', snap => { G.players = snap.val() || {}; loadedParts.players = true; tryRestoreSession(); render(); });
   db.ref('scores').on('value', snap => { G.scores = snap.val() || {}; render(); });
   db.ref('state').on('value', snap => {
     const raw = snap.val() || {};
@@ -1857,14 +1967,24 @@ function init(){
     };
     const qChanged = newState.qIndex !== G.state.qIndex;
     G.state = newState;
+    loadedParts.state = true;
+    tryRestoreSession();
     if(qChanged || !currentQRefs){ attachQuestionListeners(G.state.qIndex); }
     render();
   });
+
+  // ako baza ne odgovori (nema interneta), ne ostavljaj korisnika na "Spajanje..."
+  setTimeout(()=>{ if(!sessionRestoreDone){ sessionRestoreDone = true; render(); } }, 6000);
 
   render();
 
   setInterval(()=>{
     if(!ME) return;
+    if(ME.role === 'player' && ME.id !== G.state.hostId && G.players[ME.id]){
+      const pRef = db.ref('presence/' + ME.id); // osvježi prisutnost (nakon prekida veze ili trke sa starom vezom)
+      pRef.onDisconnect().remove();
+      pRef.set(true);
+    }
     cleanupStaleLobbyPlayers();
     render();
   }, 30000);
