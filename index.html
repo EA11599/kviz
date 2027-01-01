@@ -8,13 +8,13 @@
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
 <link rel="apple-touch-icon" href="favicon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#071A38">
+<meta name="theme-color" content="#1E293B">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Kviz">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Inter:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg: #071A38;
@@ -301,9 +301,51 @@
   .acard-av{ width:clamp(26px,4.4vh,44px); height:clamp(26px,4.4vh,44px); border-radius:50%; overflow:hidden; display:inline-flex; flex:none; font-size:clamp(10px,1.6vh,16px); }
   .acard-t{ min-width:0; flex:1; }
   .acard-n{ color:var(--muted); font-size:clamp(11px,1.7vh,18px); }
-  .acard-a{ font-weight:700; font-size:clamp(14px,2.5vh,28px); overflow-wrap:anywhere; }
+  .acard-a{ font-weight:700; font-size:clamp(14px,2.5vh,28px); overflow-wrap:break-word; }
   .acard-a small{ font-weight:400; color:var(--muted); font-size:.6em; }
   .amark{ font-weight:800; font-size:clamp(16px,2.8vh,30px); } .amark.ok{ color:#7BE0A0; } .amark.bad{ color:#E2585A; }
+
+  body.display-fit .stage-c{ align-items:stretch; min-height:86vh; }
+  body.display-fit .stage-c .sc-main{ display:flex; flex-direction:column; min-width:0; }
+  body.display-fit .stage-c .sc-main .stage-options{ width:100%; margin-left:0 !important; margin-right:0 !important; max-width:none !important; flex:1; display:grid; grid-auto-rows:1fr; align-content:stretch; margin-top:1vh; }
+  body.display-fit .stage-c .sc-main .stage-options .mc-btn{ margin:0; height:100%; }
+  body.display-fit .stage-c .sc-main .ans-strip, body.display-fit .stage-c .sc-main .ans-grid{ margin-top:auto; padding-top:2vh; }
+  body.display-fit .stage-c .sc-main .stage-q{ margin-top:2vh; margin-bottom:2vh; }
+  body.display-fit .stage-c .sc-side{ display:flex; flex-direction:column; min-width:0; }
+  body.display-fit .stage-c .sc-side .sc-row{ flex:1 1 0; max-height:9.5vh; }
+  body.display-fit .stage-c .sc-side .sc-side-title{ flex:none; }
+  body.display-fit .stage-c .sc-main .lobby-qr{ margin-top:auto; margin-bottom:auto; }
+  body.display-fit .stage-c .sc-main .break-emoji{ margin:auto; }
+  body.display-fit .stage-c .sc-main .qmedia{ margin:auto; }
+  body.display-fit .stage-c .sc-main .reveal-big{ margin:auto 0; }
+  body.display-fit .stage-c .sc-main > .sub{ margin-top:2vh; }
+
+  /* Hijerarhija: glavna stvar (slika / odgovor / opcije) dominira ekranom */
+  body.display-fit .stage-c.has-media{ grid-template-columns:minmax(0,3.6fr) minmax(0,1fr); gap:2.4vw; }
+  body.display-fit .stage-c .sc-main .stage-q{ font-size:clamp(22px,4.6vh,56px); }
+  body.display-fit .stage-c .sc-main .qmedia{ flex:1; min-height:0; margin:1vh 0; display:flex; justify-content:center; align-items:center; }
+  body.display-fit .stage-c .sc-main .qmedia-inner{ max-width:100%; }
+  body.display-fit .stage.stage-c .sc-main .qmedia-inner img{ max-height:66vh !important; max-width:100% !important; width:auto; }
+  body.display-fit .stage.stage-c[class*='reveal-'] .sc-main .qmedia-inner img{ max-height:46vh !important; }
+  body.display-fit .stage-c.has-media .sc-side .sc-row{ font-size:clamp(12px,2vh,22px); max-height:7vh; }
+  body.display-fit .stage-c.has-media .sc-side{ padding:1.2vh 1.2vh; }
+  body.display-fit .stage-c .sc-main .stage-board{ max-width:none; width:100%; margin-top:auto; background:transparent; border:none; padding:0; }
+  body.display-fit .stage-c .sc-main .stage-board .player-chip{ padding:.6vh 1vh; font-size:clamp(11px,1.8vh,20px); }
+  body.display-fit .stage-c .sc-main .stage-board .players-list{ grid-template-columns:repeat(auto-fill,minmax(22vh,1fr)); }
+  body.display-fit .stage-c .sc-main > .sub{ font-size:clamp(12px,1.9vh,20px); margin:.6vh 0 0; }
+  body.display-fit .stage-c .sc-main .stage-options .mc-btn{ font-size:clamp(20px,5vh,60px); }
+  .wait-hint{ margin:auto; text-align:center; font-size:clamp(20px,4.2vh,52px); font-weight:600; color:var(--muted); display:flex; flex-direction:column; align-items:center; gap:2vh; }
+  .wait-emoji{ font-size:clamp(60px,16vh,180px); animation:float 3s ease-in-out infinite; }
+  /* otkrivanje broja / klasičnog: odgovor je junak ekrana */
+  body.display-fit .stage.stage-c .sc-main .reveal-big{ text-align:center; font-size:clamp(48px,17vh,220px) !important; line-height:1.05; margin:auto; padding:3vh 4vw; background:rgba(224,185,61,.10); border:2px solid var(--pink); border-radius:24px; font-family:'Baloo 2',sans-serif; font-weight:800; }
+  body.display-fit .stage-c .reveal-num .stage-q, body.display-fit .stage-c .reveal-open .stage-q{ font-size:clamp(18px,3.4vh,40px); color:var(--muted); }
+  body.display-fit .stage-c .reveal-num .ans-grid, body.display-fit .stage-c .reveal-open .ans-grid, body.display-fit .stage-c .reveal-clues .ans-grid{ grid-template-columns:repeat(auto-fill,minmax(clamp(200px,26vh,360px),1fr)); }
+  body.display-fit .stage-c .acard{ padding:1.6vh 1.8vh; }
+  body.display-fit .stage-c .acard-a{ font-size:clamp(16px,3.2vh,38px); }
+  body.display-fit .stage-c .acard-n{ font-size:clamp(12px,2vh,22px); }
+  body.display-fit .stage-c .acard-av{ width:clamp(30px,5.4vh,56px); height:clamp(30px,5.4vh,56px); }
+  body.display-fit .stage.stage-c.has-media .sc-main .reveal-big{ font-size:clamp(32px,8vh,100px) !important; margin:0; padding:1vh 2vw; text-align:left; align-self:flex-start; }
+  body.display-fit .stage-c.has-media .sc-main .ans-grid{ margin-top:1vh; }
   body:not(.display-fit) .stage-c{ display:block; }
   body:not(.display-fit) .sc-side{ display:none; }
   body.display-fit{ overflow:hidden; height:100vh; }
@@ -453,6 +495,103 @@
     max-height: 75vh; overflow-y: auto; animation: sheet-up 0.25s ease;
   }
   @keyframes sheet-up{ from{ transform: translateY(30px); opacity:0; } to{ transform: translateY(0); opacity:1; } }
+
+  /* ===== Tema: ugljena siva + narančasti obrubi (po uzoru na odabrani stil) ===== */
+  :root{
+    --bg:#3D3D3D; --surface:#474747; --surface-2:#505050;
+    --pink:#F6A65A; --amber:#F9BE85; --teal:#F6A65A; --violet:#F6A65A;
+    --text:#FFFFFF; --muted:#BEBEBE; --border:rgba(255,255,255,.16);
+  }
+  body{ background:#3D3D3D !important; font-family:'Poppins','Inter',sans-serif !important; }
+  .disco{ display:none !important; }
+  h1,h2,h3,.title-hero,.timer-banner,.stage-q,.stage-answer,.pod-step,.big-title{ font-family:'Poppins','Inter',sans-serif !important; font-weight:600; letter-spacing:-.01em; }
+  .eyebrow{ color:var(--pink); font-weight:600; }
+  button.primary{ background:var(--pink) !important; color:#2B2B2B !important; border-radius:14px; box-shadow:none; font-weight:600; }
+  .mc-btn{ background:transparent !important; border:2.5px solid var(--pink) !important; color:#fff; border-radius:16px; }
+  .mc-btn.selected{ background:rgba(246,166,90,.22) !important; }
+  .mc-btn .optl, .stage-c .optl{ background:var(--pink); color:#2B2B2B; }
+  .card, .sc-side, .end-rest{ background:transparent !important; border:2.5px solid var(--pink) !important; border-radius:16px; }
+  .stage-c .sc-side{ border-radius:18px; }
+  .sc-row{ border-top-color:rgba(255,255,255,.14); }
+  .sc-row.first .sc-name, .sc-row.first .sc-rank{ color:var(--pink); }
+  .type-badge{ background:transparent !important; border:1.5px solid var(--pink); color:var(--pink); }
+  .pill{ background:transparent; border:1.5px solid var(--pink); color:var(--pink); }
+  .timer-banner{ background:transparent !important; border:2.5px solid var(--pink) !important; color:var(--pink) !important; }
+  .timer-banner.critical{ background:#E2585A !important; border-color:#E2585A !important; color:#fff !important; }
+  .qmedia-inner{ border:3px solid var(--pink); box-shadow:none; }
+  .acard{ background:transparent; border:2px solid rgba(255,255,255,.28); }
+  .acard.ok{ background:rgba(46,180,110,.14); border-color:#2EB46E; }
+  .acard.bad{ background:rgba(226,88,90,.10); border-color:#E2585A; }
+  body.display-fit .stage.stage-c .sc-main .reveal-big{ background:transparent; border:3px solid var(--pink); color:var(--pink); }
+  .stage-c .stage-options.reveal-opts .mc-btn.right{ background:rgba(46,180,110,.18) !important; border-color:#2EB46E !important; }
+  .stage-c .stage-options.reveal-opts .mc-btn.wrong{ opacity:.4; }
+  .ans-dot.on{ box-shadow:0 0 0 2px var(--pink); }
+  .ans-count, .sc-delta{ color:var(--pink); }
+  .sc-delta{ color:#7BE0A0; }
+  .pod-step{ color:#2B2B2B; }
+  .me-bar{ background:transparent; border:2px solid var(--pink); }
+  .me-pts{ background:var(--pink); color:#2B2B2B; }
+  .stage-c .acard-a, .stage-c .sc-name{ font-weight:600; }
+  body.display-fit .stage.stage-c[class*='reveal-'] .sc-main .qmedia-inner img{ max-height:40vh !important; }
+  .acard-a{ word-break:normal; overflow-wrap:break-word; hyphens:none; }
+  body.display-fit .stage-c .reveal-num .ans-grid, body.display-fit .stage-c .reveal-open .ans-grid, body.display-fit .stage-c .reveal-clues .ans-grid{ grid-template-columns:repeat(auto-fill,minmax(clamp(230px,30vh,400px),1fr)); }
+  .qmedia .tile{ background:var(--pink) !important; border:1px solid #C27A34 !important; color:#2B2B2B !important; }
+
+  /* ===== Tema: plavosiva + narančasta + svijetloplava (paleta 5/5) ===== */
+  :root{
+    --bg:#1E293B; --surface:#334155; --surface-2:#3B4A63;
+    --pink:#F97316; --amber:#FB923C; --teal:#60A5FA; --violet:#60A5FA;
+    --text:#FFFFFF; --muted:#94A3B8; --border:rgba(255,255,255,.12);
+  }
+  body{ background:#1E293B !important; font-family:'Space Grotesk','Inter',sans-serif !important; }
+  h1,h2,h3,.title-hero,.timer-banner,.stage-q,.stage-answer,.pod-step,.big-title{ font-family:'Space Grotesk','Inter',sans-serif !important; font-weight:700; letter-spacing:-.01em; }
+  .eyebrow{ color:var(--pink); font-weight:600; text-transform:uppercase; letter-spacing:.12em; }
+  button.primary{ background:#F97316 !important; color:#fff !important; border-radius:12px; }
+  .mc-btn{ background:#FFFFFF !important; border:none !important; color:#1E293B !important; border-radius:12px; font-weight:600; }
+  .mc-btn .optl, .stage-c .optl{ background:#60A5FA; color:#1E293B; border-radius:8px; width:1.9em; height:1.9em; }
+  .mc-btn.selected, .stage-c .stage-options.reveal-opts .mc-btn.right{ background:#F97316 !important; color:#fff !important; border:none !important; }
+  .mc-btn.selected .optl, .stage-c .stage-options.reveal-opts .mc-btn.right .optl{ background:#1E293B; color:#fff; }
+  .stage-c .stage-options.reveal-opts .mc-btn.wrong{ opacity:.45; }
+  .stage-c .stage-options.reveal-opts .mc-btn.right .vcount, .stage-c .stage-options.reveal-opts .mc-btn.right .tick{ color:#fff; }
+  .mc-btn .vcount{ color:#475569; }
+  .card, .sc-side, .end-rest{ background:#334155 !important; border:none !important; border-radius:16px; }
+  .stage-c .stage-q, body.display-fit .stage.stage-c .sc-main .stage-q{ background:#334155; border-radius:16px; padding:2.2vh 2.4vh; }
+  .stage-c .reveal-num .stage-q, .stage-c .reveal-open .stage-q{ color:#fff !important; }
+  .sc-row{ border-top-color:rgba(255,255,255,.10); }
+  .sc-row.first .sc-name, .sc-row.first .sc-rank{ color:#F97316; }
+  .sc-rank{ color:#60A5FA; }
+  .type-badge{ background:transparent !important; border:1.5px solid #60A5FA; color:#60A5FA; }
+  .pill{ background:transparent; border:1.5px solid #60A5FA; color:#60A5FA; }
+  .timer-banner{ background:#334155 !important; border:none !important; color:#60A5FA !important; }
+  .timer-banner.critical{ background:#F97316 !important; color:#fff !important; }
+  .qmedia-inner{ border:none; border-radius:16px; }
+  .qmedia .tile{ background:#F97316 !important; border:1px solid #C2570F !important; color:#fff !important; }
+  .acard{ background:#334155; border:2px solid transparent; }
+  .acard.ok{ background:rgba(249,115,22,.18); border-color:#F97316; }
+  .acard.bad{ background:rgba(148,163,184,.12); border-color:#64748B; }
+  .acard-n{ color:#94A3B8; }
+  body.display-fit .stage.stage-c .sc-main .reveal-big{ background:#334155; border:3px solid #F97316; color:#F97316; }
+  .ans-dot.on{ box-shadow:0 0 0 2px #F97316; }
+  .ans-count{ color:#60A5FA; }
+  .sc-delta{ color:#F97316; }
+  .pod-step{ color:#1E293B; }
+  .pod-1 .pod-step{ background:#F97316; color:#fff; } .pod-2 .pod-step{ background:#60A5FA; } .pod-3 .pod-step{ background:#94A3B8; }
+  .me-bar{ background:#334155; border:none; }
+  .me-pts{ background:#F97316; color:#fff; }
+  .wait-hint{ color:#94A3B8; }
+  .lobby-qr-u, .lobby-qr-s{ color:#94A3B8; }
+
+  /* Manje zaobljeni rubovi */
+  .mc-btn, .mc-btn.mc-big{ border-radius:6px !important; }
+  .mc-btn .optl, .stage-c .optl{ border-radius:4px !important; }
+  .card, .sc-side, .end-rest, .me-bar, .lobby-qr-img{ border-radius:8px !important; }
+  .stage-c .stage-q, body.display-fit .stage.stage-c .sc-main .stage-q{ border-radius:8px !important; }
+  .acard, .player-chip, .score-row, .sc-row{ border-radius:6px !important; }
+  .qmedia-inner{ border-radius:8px !important; }
+  body.display-fit .stage.stage-c .sc-main .reveal-big{ border-radius:10px !important; }
+  button.primary, button.ghost, button, input[type=text], input[type=number], input{ border-radius:6px !important; }
+  .type-badge, .pill, .timer-banner, .score-pill, .me-pts{ border-radius:6px !important; }
+  .pod-step{ border-radius:6px 6px 0 0 !important; }
 </style>
 </head>
 <body>
@@ -2842,14 +2981,14 @@ function displayScreenHTML(state, players, scores){
     if(q.type === 'mc'){
       opts = `<div class="stage-options">${q.options.map((o,i)=>`<div class="mc-btn" style="pointer-events:none;"><span class="optl">${'ABCD'[i]}</span><span>${o}</span></div>`).join('')}</div>`;
     } else if(q.type === 'num'){
-      opts = `<p class="sub">Igrači upisuju svoju procjenu na mobitelu</p>`;
+      opts = `<div class="wait-hint"><div class="wait-emoji">📱</div><div>Igrači upisuju svoju procjenu na mobitelu</div></div>`;
     } else if(q.type === 'open'){
-      opts = `<p class="sub">Igrači upisuju odgovor na mobitelu${q.special ? ' · ⭐ posebna kategorija' : ''}</p>`;
+      opts = `<div class="wait-hint"><div class="wait-emoji">📱</div><div>Igrači upisuju odgovor na mobitelu${q.special ? ' · ⭐ posebna kategorija' : ''}</div></div>`;
     } else {
       opts = `<div class="players-list" style="margin:10px 0;">${sharedCluesHTML(q, false)}</div><div class="card stage-board" style="text-align:left;">${cluePlayerListHTML(players)}</div><p class="sub" style="margin-top:14px;">Otvoreno za sve: ${sharedOpen()}/5 · igrači mogu otvarati i sami unaprijed</p>`;
     }
     return `
-      <div class="stage stage-c">
+      <div class="stage stage-c ${q.media && q.media.image ? 'has-media' : ''}">
         <div class="sc-main">
           <div class="sc-head">
             <div class="eyebrow">Pitanje ${state.qIndex+1} / ${activeQuiz().questions.length}</div>
@@ -2885,7 +3024,7 @@ function displayScreenHTML(state, players, scores){
       ? `<div class="stage-options reveal-opts">${q.options.map((o,k)=>`<div class="mc-btn ${k===q.correct?'right':'wrong'}" style="pointer-events:none;"><span class="optl">${'ABCD'[k]}</span><span>${o}</span>${votersHTML(players, k)}${k===q.correct?'<span class="tick">✓</span>':''}</div>`).join('')}</div>`
       : `<div class="stage-answer reveal-big">${answerText}</div>`;
     return `
-      <div class="stage stage-c">
+      <div class="stage stage-c ${q.media && q.media.image ? 'has-media' : ''} reveal-${q.type}">
         <div class="sc-main">
           <div class="sc-head"><div class="eyebrow">Točan odgovor</div></div>
           <div class="stage-q">${q.text}</div>

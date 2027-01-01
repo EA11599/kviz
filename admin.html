@@ -3,12 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#1E293B">
 <title>Predigra kviz — admin</title>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
 <link rel="apple-touch-icon" href="favicon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg: #071A38; --surface: #0E2A5C; --surface-2: #153B70;
@@ -71,6 +72,54 @@
   .type-toggle button{ flex:1; background:var(--surface-2); color:var(--muted); }
   .type-toggle button.active{ background: var(--violet); color:white; }
   hr{ border:none; border-top:1px solid var(--border); margin:16px 0; }
+
+  /* ===== Nova paleta: plavosiva + narančasta + svijetloplava ===== */
+  :root{ --bg:#1E293B; --surface:#334155; --surface-2:#3B4A63; --pink:#F97316; --amber:#FB923C; --teal:#60A5FA; --violet:#60A5FA; --text:#FFFFFF; --muted:#94A3B8; --border:rgba(255,255,255,.12); }
+  body{ font-family:'Space Grotesk','Inter',sans-serif; }
+  h1,h2,h3{ font-family:'Space Grotesk','Inter',sans-serif; font-weight:700; letter-spacing:-.01em; }
+  h1{ font-size:30px; }
+  .eyebrow{ font-family:'Space Grotesk',sans-serif; color:var(--pink); }
+  .card{ border:none; border-radius:8px; }
+  input[type=text], input[type=number], select, textarea{ border-radius:6px; background:#1E293B; border:1.5px solid rgba(255,255,255,.14); font-family:'Space Grotesk','Inter',sans-serif; }
+  input:focus, select:focus, textarea:focus{ border-color:var(--pink); }
+  button{ font-family:'Space Grotesk',sans-serif; border-radius:6px; background:#60A5FA; color:#1E293B; }
+  button.primary{ background:#F97316; color:#fff; }
+  button.ghost{ background:transparent; border:1.5px solid rgba(255,255,255,.25); color:#fff; }
+  button.danger{ background:transparent; border:1.5px solid #F97316; color:#FDBA74; }
+  button:disabled{ opacity:.45; cursor:default; }
+  .quiz-chip, .q-item{ border-radius:6px; background:#3B4A63; }
+  .quiz-chip.active{ border-color:#F97316; background:#475569; }
+  .pill{ border-radius:4px; background:rgba(96,165,250,.16); color:#60A5FA; }
+  .pill.media{ background:rgba(249,115,22,.16); color:#FDBA74; }
+  a{ color:#60A5FA; }
+  input[type=file]{ width:100%; color:var(--muted); font-size:13px; font-family:inherit; margin-bottom:8px; }
+  input[type=file]::file-selector-button{ font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:14px; background:#F97316; color:#fff; border:none; border-radius:6px; padding:10px 16px; margin-right:12px; cursor:pointer; }
+  .toast{ border-radius:6px; background:#60A5FA; color:#1E293B; }
+  .type-toggle button.active{ background:#F97316; color:#fff; }
+  /* sklopive kartice */
+  details.fold > summary{ list-style:none; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  details.fold > summary::-webkit-details-marker{ display:none; }
+  details.fold > summary h3{ margin:0; }
+  details.fold > summary::after{ content:'+'; font-size:24px; line-height:1; color:#60A5FA; font-weight:500; }
+  details.fold[open] > summary::after{ content:'–'; }
+  details.fold[open] > summary{ margin-bottom:12px; }
+  /* pregled pitanja */
+  details.qrow{ background:#3B4A63; border-radius:6px; margin-bottom:6px; }
+  details.qrow > summary{ list-style:none; cursor:pointer; display:flex; align-items:center; gap:10px; padding:10px 12px; }
+  details.qrow > summary::-webkit-details-marker{ display:none; }
+  .qn{ flex:none; width:26px; height:26px; border-radius:4px; background:#60A5FA; color:#1E293B; font-weight:700; font-size:13px; display:flex; align-items:center; justify-content:center; }
+  .qt{ flex:1; min-width:0; font-weight:600; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  details.qrow[open] .qt{ white-space:normal; }
+  .tags{ display:flex; gap:4px; flex:none; }
+  .tag{ font-size:11px; font-weight:600; border-radius:4px; padding:2px 7px; background:rgba(255,255,255,.10); color:#CBD5E1; }
+  .tag.t-img{ background:rgba(249,115,22,.2); color:#FDBA74; } .tag.t-aud{ background:rgba(96,165,250,.22); color:#93C5FD; }
+  .qbody{ padding:0 12px 12px 48px; }
+  .opts{ display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .opt{ background:#fff; color:#1E293B; border-radius:6px; padding:7px 10px; font-size:13px; font-weight:500; }
+  .opt b{ display:inline-block; width:20px; height:20px; line-height:20px; text-align:center; background:#60A5FA; border-radius:4px; margin-right:6px; }
+  .opt.right{ background:#F97316; color:#fff; } .opt.right b{ background:#1E293B; color:#fff; }
+  .cl{ margin:0 0 8px; padding-left:18px; font-size:13px; }
+  @media (max-width:520px){ .opts{ grid-template-columns:1fr; } .tags{ display:none; } .qbody{ padding-left:12px; } }
 </style>
 </head>
 <body>
@@ -133,6 +182,19 @@ let HOST_TRIVIA = {};
 let parsedTrivia = [];
 let parsedTriviaErrors = [];
 let selectedQuizId = null;
+const openFolds = new Set();
+function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+const TYPE_LABEL = { mc:'ABCD', open:'Klasično', num:'Broj', clues:'Natuknice', break:'Pauza' };
+function foldOpen(k){ return openFolds.has(k) ? 'open' : ''; }
+function quizSummary(q){
+  const qs = q.questions || [];
+  const img = qs.filter(x=>x.media && x.media.image).length;
+  const aud = qs.filter(x=>x.media && x.media.audio).length;
+  const parts = [];
+  if(img) parts.push(img + ' slika');
+  if(aud) parts.push(aud + ' zvuk' + (aud===1?'':'a'));
+  return parts.join(' · ');
+}
 let newQType = 'mc';
 let parsedQuestions = [];
 let parsedErrors = [];
@@ -670,8 +732,9 @@ function render(){
         return `
           <div class="quiz-chip ${id===selectedQuizId?'active':''}" data-id="${id}">
             <div>
-              <strong>${q.title || 'Bez naziva'}</strong>
+              <strong>${esc(q.title || 'Bez naziva')}</strong>
               <span class="pill">${(q.questions||[]).length} pitanja</span>
+              ${quizSummary(q) ? `<span class="pill media">${quizSummary(q)}</span>` : ''}
             </div>
             <button class="small danger" data-del-quiz="${id}">Obriši</button>
           </div>`;
@@ -708,8 +771,8 @@ function render(){
   `;
 
   const poolCard = `
-    <div class="card">
-      <h3>Fond pitanja <span class="pill">${poolCount} ukupno</span></h3>
+    <details class="card fold" data-fold="pool" ${foldOpen('pool')}>
+      <summary><h3>Fond pitanja <span class="pill">${poolCount} ukupno</span></h3></summary>
       <p class="sub">Sva uvezena pitanja idu i ovdje. Kad fond naraste, generiraj nasumični kviz iz njega.</p>
       <div class="row">
         <div><label>Broj pitanja</label><input type="number" id="gen-count" value="15" min="1"></div>
@@ -721,29 +784,35 @@ function render(){
         </div>
       </div>
       <button class="primary" id="btn-generate" ${poolCount===0?'disabled':''}>Generiraj nasumični kviz</button>
-    </div>
+    </details>
   `;
 
   let questionsSection = '';
   if(selectedQuizId && QUIZZES[selectedQuizId]){
     const quiz = QUIZZES[selectedQuizId];
     const items = (quiz.questions || []).map((q,i)=>{
-      const meta = q.type === 'mc'
-        ? `ABCD · točno: ${q.options[q.correct]}`
-        : q.type === 'num'
-        ? `procjena broja · točno: ${q.correct} ${q.unit||''}`
-        : q.type === 'open'
-        ? `klasično${q.special ? ' · posebna kategorija (3/-1)' : ''} · točno: ${q.correct}`
-        : q.type === 'clues'
-        ? `natuknice (5) · točno: ${q.correct}`
-        : `⏸️ pauza / ljestvica`;
-      const mediaMark = q.media ? ` · ${q.media.image ? '🖼️ slika' : ''}${q.media.image && q.media.audio ? ' + ' : ''}${q.media.audio ? '🔊 zvuk' : ''}` : '';
+      let body = '';
+      if(q.type === 'mc'){
+        body = '<div class="opts">' + (q.options||[]).map((o,k)=>`<div class="opt ${k===q.correct?'right':''}"><b>${'ABCD'[k]}</b> ${esc(o)}</div>`).join('') + '</div>';
+      } else if(q.type === 'clues'){
+        const cl = (q.clues||[]).filter(Boolean);
+        body = (cl.length ? '<ol class="cl">' + cl.map(c=>`<li>${esc(c)}</li>`).join('') + '</ol>' : '<div class="qmeta">Natuknice su pločice na slici.</div>') + `<div class="qmeta">Točno: <b>${esc(q.correct)}</b></div>`;
+      } else if(q.type === 'num'){
+        body = `<div class="qmeta">Točno: <b>${esc(q.correct)} ${esc(q.unit||'')}</b></div>`;
+      } else if(q.type === 'open'){
+        body = `<div class="qmeta">Točno: <b>${esc(q.correct)}</b>${q.special ? ' · posebna kategorija (3 / -1)' : ''}</div>`;
+      } else {
+        body = '<div class="qmeta">Prikazuje ljestvicu.</div>';
+      }
+      const tags = `<span class="tag t-${q.type}">${TYPE_LABEL[q.type]||q.type}</span>`
+        + (q.media && q.media.image ? '<span class="tag t-img">slika</span>' : '')
+        + (q.media && q.media.tiles ? '<span class="tag t-img">pločice</span>' : '')
+        + (q.media && q.media.audio ? '<span class="tag t-aud">zvuk</span>' : '');
       return `
-        <div class="q-item">
-          <div class="qtext">${i+1}. ${q.text}</div>
-          <div class="qmeta">${meta}${mediaMark}</div>
-          <div style="margin-top:8px;"><button class="small danger" data-del-q="${i}">Obriši pitanje</button></div>
-        </div>`;
+        <details class="qrow">
+          <summary><span class="qn">${i+1}</span><span class="qt">${esc(q.text)}</span><span class="tags">${tags}</span></summary>
+          <div class="qbody">${body}<div style="margin-top:10px;"><button class="small danger" data-del-q="${i}">Obriši pitanje</button></div></div>
+        </details>`;
     }).join('');
 
     questionsSection = `
@@ -759,8 +828,8 @@ function render(){
         ${items || '<p class="sub">Još nema pitanja u ovom kvizu.</p>'}
       </div>
 
-      <div class="card">
-        <h3>Dodaj novo pitanje</h3>
+      <details class="card fold" data-fold="addq" ${foldOpen('addq')}>
+        <summary><h3>Dodaj novo pitanje</h3></summary>
         <div class="type-toggle">
           <button type="button" id="type-mc" class="${newQType==='mc'?'active':''}">ABCD</button>
           <button type="button" id="type-open" class="${newQType==='open'?'active':''}">Klasično</button>
@@ -804,7 +873,7 @@ function render(){
         `}
         <button class="primary" id="btn-add-q">Dodaj pitanje</button>
         `}
-      </div>
+      </details>
     `;
   }
 
@@ -830,8 +899,8 @@ function render(){
     : '';
 
   const triviaCard = `
-    <div class="card">
-      <h3>🎤 Pitanja za voditelja (nabrajanje) <span class="pill">${triviaIds.length}</span></h3>
+    <details class="card fold" data-fold="trivia" ${foldOpen('trivia')}>
+      <summary><h3>Pitanja za voditelja (nabrajanje) <span class="pill">${triviaIds.length}</span></h3></summary>
       <p class="sub">Zajednička baza, dostupna u svim kvizovima za party mod. Voditelj tijekom igre nasumično izvuče jedno i odgovara naglas.</p>
       ${triviaList || '<p class="sub">Još nema pitanja u ovoj bazi.</p>'}
       ${ triviaIds.length === 0 ? `<button class="ghost" id="btn-seed-trivia" style="margin-bottom:12px;">Napuni s 5 početnih pitanja</button>` : '' }
@@ -851,22 +920,21 @@ function render(){
       </label>
       <p class="sub" style="margin:4px 0 12px;">Koristi se prioritetno kad je izgledno da će se u kvizu pojaviti manje od 2 pitanja za voditelja.</p>
       <button class="primary" id="btn-add-trivia">Dodaj u bazu</button>
-    </div>
+    </details>
   `;
 
   const maintenanceCard = `
-    <div class="card">
-      <h3>Održavanje</h3>
+    <details class="card fold" data-fold="maint" ${foldOpen('maint')}>
+      <summary><h3>Održavanje</h3></summary>
       <p class="sub">Koristi ovo ako se u lobiju gomilaju "duhovi" - stari igrači koji su zapravo davno otišli, ili ako nitko ne može preuzeti ulogu voditelja jer je "zaglavljena".</p>
       <button class="ghost" id="btn-clear-players">Očisti igrače i oslobodi voditelja</button>
       <div style="height:8px;"></div>
       <button class="ghost" id="btn-reset-game">Potpuni reset (i odabir kviza se briše)</button>
-    </div>
+    </details>
   `;
 
   c.innerHTML = `
     ${importCard}
-    ${poolCard}
     <div class="card">
       <h3>Kvizovi</h3>
       ${quizList}
@@ -879,6 +947,7 @@ function render(){
       ${ quizIds.length === 0 ? `<button class="ghost" id="btn-seed" style="margin-top:8px;">Napuni bazu s početnim kvizom "Opća kultura" (22 pitanja)</button>` : '' }
     </div>
     ${questionsSection}
+    ${poolCard}
     ${triviaCard}
     ${maintenanceCard}
   `;
@@ -887,6 +956,9 @@ function render(){
 }
 
 function bind(){
+  document.querySelectorAll('details[data-fold]').forEach(d=>{
+    d.addEventListener('toggle', ()=>{ if(d.open) openFolds.add(d.dataset.fold); else openFolds.delete(d.dataset.fold); });
+  });
   document.getElementById('import-file')?.addEventListener('change', (e)=>{
     const file = e.target.files[0];
     if(file) handleImportFile(file);
