@@ -591,7 +591,9 @@ if(AUTH_OK){
 }
 function authMessage(e){
   const c = (e && e.code) || '';
-  if(c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return '';
+  if(c === 'auth/cancelled-popup-request') return '';
+  if(c === 'auth/popup-closed-by-user') return 'Prozor za prijavu se zatvorio prije dovršetka (auth/popup-closed-by-user). Ako ti se to događa i kad ništa ne zatvaraš, treba uključiti Google gumb (vidi UPUTE_google_racun.md, korak 5).';
+  if(c === 'auth/invalid-credential') return 'Google račun nije prihvaćen (auth/invalid-credential). Provjeri je li Client ID u config.js onaj iz Firebasea.';
   if(c === 'auth/unauthorized-domain') return 'Ova adresa nije dodana u Firebase (Authentication → Settings → Authorized domains).';
   if(c === 'auth/operation-not-allowed') return 'Prijava Googleom nije uključena u Firebase konzoli.';
   if(c === 'auth/popup-blocked') return 'Preglednik je blokirao prozor za prijavu. Dopusti skočne prozore pa pokušaj ponovno.';
@@ -609,6 +611,55 @@ function signOutGoogle(){
 }
 function firstName(n){ return String(n||'').trim().split(/\s+/)[0].slice(0,16); }
 
+
+/* --- Prijava Googleovim gumbom (Google Identity Services): radi i kad preglednik blokira
+       dijeljenje podataka između github.io i firebaseapp.com. Uključuje se upisom
+       googleClientId u config.js; bez njega koristi se stari skočni prozor. --- */
+const GSI_CLIENT_ID = (typeof googleClientId === 'string' && googleClientId.trim()) ? googleClientId.trim() : '';
+let gsiLoading = null, gsiInitDone = false;
+function loadGsi(){
+  if(window.google && google.accounts && google.accounts.id) return Promise.resolve();
+  if(gsiLoading) return gsiLoading;
+  gsiLoading = new Promise((resolve, reject)=>{
+    const sc = document.createElement('script');
+    sc.src = 'https://accounts.google.com/gsi/client';
+    sc.async = true;
+    sc.onload = resolve;
+    sc.onerror = ()=>{ gsiLoading = null; reject(new Error('gsi-load')); };
+    document.head.appendChild(sc);
+  });
+  return gsiLoading;
+}
+async function onGsiCredential(resp){
+  authError = '';
+  try{
+    const cred = firebase.auth.GoogleAuthProvider.credential(resp.credential);
+    await firebase.auth().signInWithCredential(cred);
+  }catch(e){ authError = authMessage(e); }
+  render();
+}
+async function renderGsiButton(){
+  if(!GSI_CLIENT_ID) return;
+  const slot = document.getElementById('gsi-btn');
+  if(!slot) return;
+  try{
+    await loadGsi();
+    if(!gsiInitDone){
+      google.accounts.id.initialize({ client_id: GSI_CLIENT_ID, callback: onGsiCredential, ux_mode: 'popup' });
+      gsiInitDone = true;
+    }
+    const slot2 = document.getElementById('gsi-btn');
+    if(slot2){
+      slot2.innerHTML = '';
+      google.accounts.id.renderButton(slot2, { theme:'filled_blue', size:'large', shape:'pill', text:'signin_with', locale:'hr', width:280 });
+    }
+  }catch(e){
+    authError = 'Google prijava se nije učitala (provjeri internetsku vezu).';
+    const box = document.getElementById('gsi-err');
+    if(box) box.textContent = authError;
+  }
+}
+
 function accountBoxHTML(){
   if(!AUTH_OK) return '';
   if(AUTH_USER){
@@ -620,7 +671,10 @@ function accountBoxHTML(){
         <button class="ghost" id="btn-signout">Odjava</button>
       </div></div>`;
   }
-  return `<button class="ghost" id="btn-signin" style="margin-top:12px;">🔑 Prijavi se Googleom (neobavezno)</button>
+  const signBtn = GSI_CLIENT_ID
+    ? '<div id="gsi-btn" style="display:flex; justify-content:center; margin-top:12px; min-height:44px;"></div><div id="gsi-err" style="text-align:center; color:#ff9a9a; font-size:13px;"></div>'
+    : '<button class="ghost" id="btn-signin" style="margin-top:12px;">🔑 Prijavi se Googleom (neobavezno)</button>';
+  return `${signBtn}
     <div style="text-align:center; color:var(--muted); font-size:12px; margin-top:6px;">Bez prijave igraš kao gost; prijava služi samo za statistiku kroz vrijeme.</div>
     ${authError ? `<div style="text-align:center; color:#ff9a9a; font-size:13px; margin-top:8px;">${escHtml(authError)}</div>` : ''}`;
 }
@@ -1351,6 +1405,7 @@ let joinNameDraft = '';
 
 function bindJoin(){
   document.getElementById('btn-signin')?.addEventListener('click', signInGoogle);
+  renderGsiButton();
   document.getElementById('btn-signout')?.addEventListener('click', signOutGoogle);
   document.getElementById('btn-stats')?.addEventListener('click', ()=>{ statsView = true; render(); });
   document.getElementById('btn-role-player').addEventListener('click', ()=>{
