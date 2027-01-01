@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#1E293B">
+<title>Kako igrati · Kviz</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *{ box-sizing:border-box; }
+  :root{ --bg:#1E293B; --card:#334155; --card2:#3B4A63; --orange:#F97316; --blue:#60A5FA; --text:#fff; --muted:#94A3B8; }
+  html{ scroll-behavior:smooth; }
+  body{ margin:0; background:var(--bg); color:var(--text); font-family:'Space Grotesk','Inter',system-ui,sans-serif; line-height:1.55; }
+  a{ color:var(--blue); }
+  .top{ max-width:1000px; margin:0 auto; padding:22px 20px 0; display:flex; justify-content:space-between; align-items:center; }
+  .top a.back{ color:var(--muted); text-decoration:none; font-size:14px; }
+  .top a.back:hover{ color:#fff; }
+  .brand{ font-weight:700; font-size:20px; letter-spacing:-.02em; } .brand span{ color:var(--orange); }
+  .layout{ max-width:1000px; margin:0 auto; padding:10px 20px 80px; display:grid; grid-template-columns:220px 1fr; gap:0 48px; align-content:start; }
+  h1{ font-size:clamp(34px,6vw,52px); letter-spacing:-.03em; line-height:1.05; margin:28px 0 10px; grid-column:1 / -1; }
+  .lead{ color:var(--muted); font-size:18px; max-width:620px; margin:0 0 6px; grid-column:1 / -1; }
+  nav{ position:sticky; top:20px; align-self:start; display:flex; flex-direction:column; gap:2px; margin-top:24px; }
+  nav a{ color:var(--muted); text-decoration:none; font-size:14px; padding:7px 12px; border-radius:6px; }
+  nav a:hover{ background:rgba(255,255,255,.07); color:#fff; }
+  main{ margin-top:24px; min-width:0; }
+  section{ margin-bottom:44px; scroll-margin-top:20px; }
+  h2{ font-size:26px; letter-spacing:-.02em; margin:0 0 14px; display:flex; align-items:center; gap:12px; }
+  h2 .n{ flex:none; width:32px; height:32px; border-radius:6px; background:var(--orange); color:#fff; font-size:16px; display:flex; align-items:center; justify-content:center; }
+  h3{ font-size:17px; margin:22px 0 6px; }
+  p{ margin:0 0 12px; color:#CBD5E1; }
+  ul,ol{ margin:0 0 12px; padding-left:22px; color:#CBD5E1; } li{ margin-bottom:5px; }
+  b,strong{ color:#fff; }
+  .steps{ list-style:none; padding:0; counter-reset:s; }
+  .steps li{ counter-increment:s; background:var(--card); border-radius:8px; padding:14px 16px 14px 56px; position:relative; margin-bottom:8px; }
+  .steps li::before{ content:counter(s); position:absolute; left:14px; top:13px; width:28px; height:28px; border-radius:6px; background:var(--blue); color:#1E293B; font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .card{ background:var(--card); border-radius:8px; padding:16px 18px; }
+  .card h3{ margin:0 0 6px; } .card p{ margin:0; font-size:14.5px; }
+  .tag{ display:inline-block; font-size:12px; font-weight:700; border-radius:4px; padding:2px 8px; background:rgba(96,165,250,.18); color:var(--blue); margin-bottom:8px; }
+  .tag.o{ background:rgba(249,115,22,.2); color:#FDBA74; }
+  table{ width:100%; border-collapse:collapse; font-size:14.5px; }
+  th,td{ text-align:left; padding:10px 12px; border-bottom:1px solid rgba(255,255,255,.1); vertical-align:top; color:#CBD5E1; }
+  th{ color:#fff; font-size:13px; text-transform:uppercase; letter-spacing:.06em; }
+  td:first-child{ color:#fff; font-weight:600; white-space:nowrap; }
+  .note{ background:rgba(249,115,22,.12); border-radius:8px; padding:12px 16px; color:#FED7AA; font-size:14.5px; margin:14px 0; }
+  .note b{ color:#fff; }
+  .powers{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .powers div{ background:var(--card2); border-radius:6px; padding:10px 14px; font-size:14px; color:#CBD5E1; }
+  .powers b{ display:block; margin-bottom:2px; }
+  @media (max-width:800px){
+    .layout{ grid-template-columns:1fr; gap:0; }
+    nav{ position:static; flex-direction:row; flex-wrap:wrap; gap:6px; margin:18px 0 0; }
+    nav a{ background:rgba(255,255,255,.07); }
+    .grid,.powers{ grid-template-columns:1fr; }
+    td:first-child{ white-space:normal; }
+  }
+</style>
+</head>
+<body>
+<div class="top"><a class="back" href="index.html">← Natrag na početnu</a><div class="brand">Kviz<span>?</span></div></div>
+<div class="layout">
+  <h1>Kako igrati</h1>
+  <p class="lead">Kviz za obitelj i prijatelje. Jedna osoba vodi igru, ostali odgovaraju na svojim mobitelima, a rezultati se uživo prikazuju na velikom ekranu.</p>
+
+  <nav>
+    <a href="#uloge">Uloge</a>
+    <a href="#start">Početak igre</a>
+    <a href="#pitanja">Vrste pitanja i bodovi</a>
+    <a href="#moci">Posebne moći</a>
+    <a href="#profil">Profil i statistika</a>
+    <a href="#mobitel">Instalacija na mobitel</a>
+    <a href="#kviz">Izrada kviza</a>
+    <a href="#problemi">Problemi</a>
+  </nav>
+
+  <main>
+    <section id="uloge">
+      <h2><span class="n">1</span>Tri uloge</h2>
+      <div class="grid">
+        <div class="card"><span class="tag">MOBITEL</span><h3>Igrač</h3><p>Odgovara na pitanja i vidi svoje bodove. Svatko koristi svoj mobitel.</p></div>
+        <div class="card"><span class="tag o">MOBITEL</span><h3>Voditelj</h3><p>Igrač koji upravlja igrom: pokreće kviz, otkriva natuknice i pločice, zatvara pitanja i ide na sljedeće. Sam ne igra i ne boduje se.</p></div>
+        <div class="card" style="grid-column:1 / -1;"><span class="tag">LAPTOP / TV</span><h3>Prikaz za veliki ekran</h3><p>Otvori stranicu na laptopu ili televizoru i odaberi „Prikaz za veliki ekran". Svi zajedno gledaju pitanje, slike, ljestvicu i tko je što odgovorio. Preporučeno je preko cijelog ekrana (F11).</p></div>
+      </div>
+    </section>
+
+    <section id="start">
+      <h2><span class="n">2</span>Početak igre</h2>
+      <ol class="steps">
+        <li><b>Veliki ekran:</b> otvori stranicu na laptopu ili TV-u i odaberi „Prikaz za veliki ekran". Pojavit će se QR kod.</li>
+        <li><b>Igrači:</b> skeniraju QR kod mobitelom (ili otvore istu adresu), odaberu „Igram na mobitelu" i upišu ime. Može i s Google računom, ali nije obavezno.</li>
+        <li><b>Voditelj:</b> jedan igrač u lobiju pritisne „Ja sam voditelj".</li>
+        <li><b>Kviz:</b> voditelj odabere kviz, po želji postavi timer po vrsti pitanja i pritisne „Pokreni kviz".</li>
+        <li><b>Igra:</b> za svako pitanje igrači odgovaraju, a voditelj zatvara pitanje i otkriva rezultate. Na kraju se prikazuje pobjednički podij.</li>
+      </ol>
+      <div class="note"><b>Prekid veze:</b> ako voditelju netko nazove ili mu se ugasi ekran, igra se ne prekida. Kad se vrati na stranicu, nastavlja kao voditelj. Isto vrijedi za igrače.</div>
+    </section>
+
+    <section id="pitanja">
+      <h2><span class="n">3</span>Vrste pitanja i bodovi</h2>
+      <table>
+        <tr><th>Vrsta</th><th>Kako se odgovara</th><th>Bodovi</th></tr>
+        <tr><td>ABCD</td><td>Odabereš jedan od četiri ponuđena odgovora.</td><td>1 bod za točan odgovor.</td></tr>
+        <tr><td>Klasično</td><td>Upišeš odgovor tekstom. Velika i mala slova i kvačice ne smetaju.</td><td>1 bod za točan. Kod „posebne kategorije" 3 boda za točan, a −1 za netočan. Možeš i odustati od odgovora (0 bodova).</td></tr>
+        <tr><td>Broj (procjena)</td><td>Upišeš broj.</td><td>Najbliži dobiva najviše bodova, svaki sljedeći po jedan manje (broj bodova ovisi o broju igrača).</td></tr>
+        <tr><td>Natuknice</td><td>Natuknice ili pločice na slici otvaraju se jedna po jedna. Upišeš odgovor kad misliš da znaš.</td><td>Što prije pogodiš, to više bodova: 5 bodova s jednom natuknicom, do 1 boda kad su sve otvorene.</td></tr>
+        <tr><td>Pauza</td><td>Nema odgovaranja.</td><td>Prikazuje se ljestvica.</td></tr>
+      </table>
+      <h3>Slike i zvuk</h3>
+      <p>Pitanja mogu imati sliku i/ili zvuk. Slika se može povećati klikom. Kod pitanja s pločicama slika se otkriva dio po dio.</p>
+      <h3>Ručna ocjena</h3>
+      <p>Kod klasičnih pitanja i natuknica računalo provjerava točnost po upisanom tekstu. Ako je odgovor točan, a zapisan drukčije, voditelj jednim klikom može promijeniti ocjenu i bodovi se ispravljaju.</p>
+      <h3>Tko je što odgovorio</h3>
+      <p>Tijekom pitanja na velikom ekranu vidi se samo tko je već odgovorio, ne i što. Kad se pitanje zatvori, prikazuju se odgovori svih igrača i tko je bio točan.</p>
+    </section>
+
+    <section id="moci">
+      <h2><span class="n">4</span>Posebne moći</h2>
+      <p>Svaki igrač ima po jednu svaku moć i može je iskoristiti <b>jednom tijekom igre</b>. Moć se bira na mobitelu dok je pitanje otvoreno. Za neke treba odabrati protivnika.</p>
+      <div class="powers">
+        <div><b>Jel se možemo dogovorit nekako</b>Lakše pitanje za moju ekipu.</div>
+        <div><b>Trojni dvojček</b>Biram dva protivnika koji se bore za bodove.</div>
+        <div><b>Pls help</b>Pitam Eugena za hint.</div>
+        <div><b>Bad luck champ</b>Oduzimam pravo na odgovor jednom protivniku.</div>
+        <div><b>Party mode activated</b>Prepisujem odgovor od protivnika po izboru.</div>
+        <div><b>Fata je Fata, al' dvaput je dvaput</b>Dva pokušaja za točno rješenje.</div>
+        <div><b>Odoh ja</b>Preskačem pitanje i dobivam 2 boda.</div>
+        <div><b>Stop, policija</b>Zabrana odgovaranja za sve, pitanje se preskače.</div>
+      </div>
+      <p style="margin-top:12px; font-size:14px;">Moći označene kao „verbalne" (prve tri) odvijaju se usmeno u društvu, a aplikacija samo bilježi da je moć potrošena.</p>
+    </section>
+
+    <section id="profil">
+      <h2><span class="n">5</span>Profil i statistika</h2>
+      <p>Prijava Google računom je <b>neobavezna</b>. Bez nje igraš kao gost. Ako se prijaviš, možeš urediti svoj profil (ime, avatar) i pratiti statistiku kroz vrijeme: rezultate po kvizovima i uspješnost po vrstama pitanja. Rezultat se sprema kad igra završi.</p>
+    </section>
+
+    <section id="mobitel">
+      <h2><span class="n">6</span>Instalacija na mobitel</h2>
+      <p>Stranica se može dodati na početni zaslon kao aplikacija.</p>
+      <ul>
+        <li><b>Android (Chrome):</b> izbornik (tri točkice), zatim „Dodaj na početni zaslon" ili „Instaliraj aplikaciju".</li>
+        <li><b>iPhone (Safari):</b> gumb za dijeljenje, zatim „Dodaj na početni zaslon".</li>
+      </ul>
+      <p>Ako se igra zatvori ili osvježi, vraćaš se u isti kviz s istim imenom.</p>
+    </section>
+
+    <section id="kviz">
+      <h2><span class="n">7</span>Izrada vlastitog kviza</h2>
+      <p>Pitanja se dodaju na stranici za upravljanje pitanjima (poveznica na dnu početne stranice).</p>
+      <ol class="steps">
+        <li><b>Preuzmi predložak:</b> Excel (<code>predlozak_pitanja.xlsx</code>) ili PowerPoint (<code>predlozak_kviz.pptx</code>). U predlošku je objašnjeno svako polje.</li>
+        <li><b>Ispuni pitanja.</b> U PowerPointu su slike i zvukovi već u prezentaciji. U Excelu upišeš nazive datoteka slika i zvukova.</li>
+        <li><b>Učitaj datoteku</b> na stranici za upravljanje. Kod Excela dodatno učitaš i same slike i zvukove.</li>
+        <li><b>Uvezi u novi ili postojeći kviz.</b> Kviz se odmah pojavljuje u lobiju.</li>
+      </ol>
+      <p>Pitanja možeš dodavati i ručno, otvoriti pregled kviza i obrisati pojedino pitanje. Zvuk može trajati najviše 120 sekundi.</p>
+    </section>
+
+    <section id="problemi">
+      <h2><span class="n">8</span>Ako nešto ne radi</h2>
+      <ul>
+        <li><b>Vidim staru verziju stranice:</b> osvježi s Ctrl+F5 (na mobitelu zatvori i ponovno otvori karticu).</li>
+        <li><b>U lobiju su igrači koji su davno otišli:</b> na stranici za upravljanje pitanjima, u „Održavanju", pritisni „Očisti igrače i oslobodi voditelja".</li>
+        <li><b>Nitko ne može postati voditelj:</b> isto rješenje kao gore.</li>
+        <li><b>Zvuk se ne pušta:</b> preglednici traže da se prvo nešto klikne na stranici. Dodirni ekran ili gumb zvuka u kutu.</li>
+      </ul>
+    </section>
+  </main>
+</div>
+</body>
+</html>
