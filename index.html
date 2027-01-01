@@ -644,6 +644,39 @@
   .ico svg{ width:100%; height:100%; }
   .big-emoji .ico, .wait-emoji .ico{ width:1.15em; height:1.15em; vertical-align:middle; color:#F97316; }
   .big-emoji, .wait-emoji{ line-height:1; }
+
+  /* ===== Pauza, pregled, povijest, alati voditelja ===== */
+  #pause-overlay{ position:fixed; inset:0; z-index:9000; background:rgba(30,41,59,.96); display:flex; align-items:center; justify-content:center; text-align:center; padding:24px; }
+  #pause-overlay .po-in{ max-width:460px; width:100%; display:flex; flex-direction:column; gap:14px; align-items:center; }
+  #pause-overlay .po-ic{ width:84px; height:84px; color:#F97316; } #pause-overlay .po-ic svg{ width:100%; height:100%; }
+  #pause-overlay .po-t{ font-size:34px; font-weight:700; letter-spacing:-.02em; }
+  #pause-overlay .po-m{ color:#CBD5E1; font-size:18px; }
+  #pause-overlay.pause-display .po-ic{ width:22vh; height:22vh; } #pause-overlay.pause-display .po-t{ font-size:7vh; } #pause-overlay.pause-display .po-m{ font-size:3.2vh; }
+  #pause-fab{ position:fixed; top:54px; right:14px; z-index:60; display:flex; align-items:center; gap:6px; background:#334155; color:#fff; border:1.5px solid rgba(255,255,255,.18); border-radius:6px; padding:9px 12px; font:600 13px 'Space Grotesk',sans-serif; cursor:pointer; width:auto; }
+  #pause-fab svg{ width:15px; height:15px; }
+  .host-tools{ display:flex; gap:8px; margin-bottom:8px; } .host-tools button{ flex:1; width:auto; }
+  .adj-row{ display:flex; align-items:center; gap:8px; margin-bottom:6px; } .adj-n{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .adj-btn{ width:auto !important; padding:6px 14px !important; } .adj-s{ min-width:34px; text-align:center; font-size:18px; }
+  #preview-overlay, #hist-overlay{ position:fixed; inset:0; z-index:8000; background:rgba(15,23,42,.92); display:flex; justify-content:center; }
+  .pv-sheet{ width:100%; max-width:760px; height:100%; display:flex; flex-direction:column; background:#1E293B; }
+  .pv-top{ display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px 18px; border-bottom:1px solid rgba(255,255,255,.1); }
+  .pv-title{ font-size:20px; font-weight:700; } .pv-sub{ color:#94A3B8; font-size:13px; }
+  .pv-body{ flex:1; overflow-y:auto; padding:14px 18px 40px; }
+  .pv-q{ background:#334155; border-radius:8px; padding:14px 16px; margin-bottom:10px; }
+  .pv-h{ display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .pv-n{ width:26px; height:26px; border-radius:4px; background:#60A5FA; color:#1E293B; font-weight:700; font-size:13px; display:flex; align-items:center; justify-content:center; }
+  .pv-tag{ font-size:12px; font-weight:700; border-radius:4px; padding:2px 8px; background:rgba(96,165,250,.18); color:#60A5FA; }
+  .pv-t{ font-weight:600; margin-bottom:8px; } .pv-ans{ color:#CBD5E1; font-size:14px; margin-top:6px; } .pv-ans b{ color:#fff; }
+  .pv-opts{ display:grid; grid-template-columns:1fr 1fr; gap:6px; } .pv-opt{ background:#fff; color:#1E293B; border-radius:6px; padding:7px 10px; font-size:14px; font-weight:500; }
+  .pv-opt b{ display:inline-block; width:20px; height:20px; line-height:20px; text-align:center; background:#60A5FA; border-radius:4px; margin-right:6px; } .pv-opt.ok{ background:#F97316; color:#fff; } .pv-opt.ok b{ background:#1E293B; color:#fff; }
+  .pv-cl{ margin:0 0 6px; padding-left:18px; font-size:14px; color:#CBD5E1; }
+  .pv-img{ display:block; max-width:100%; max-height:220px; border-radius:6px; margin-top:10px; } .pv-q audio{ width:100%; margin-top:10px; }
+  .pv-ph{ color:#94A3B8; font-size:13px; margin-top:8px; } .pv-ph.bad{ color:#FDBA74; font-weight:600; }
+  .hist-item{ background:#334155; border-radius:8px; margin-bottom:8px; } .hist-item summary{ list-style:none; cursor:pointer; display:flex; justify-content:space-between; gap:12px; align-items:center; padding:12px 14px; }
+  .hist-item summary::-webkit-details-marker{ display:none; } .hi-main{ display:flex; flex-direction:column; min-width:0; } .hi-main small{ color:#94A3B8; } .hi-win{ color:#FDBA74; font-size:14px; text-align:right; }
+  .hi-table{ padding:0 14px 12px; } .hi-row{ display:flex; gap:10px; padding:6px 0; border-top:1px solid rgba(255,255,255,.08); } .hi-r{ width:22px; color:#60A5FA; font-weight:700; } .hi-n{ flex:1; }
+  .sc-pts.counting{ color:#F97316; }
+  @media (max-width:520px){ .pv-opts{ grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -730,10 +763,11 @@ function getTimerConfig(){
   if(!cfg || !cfg.on) return null;
   return cfg;
 }
+function nowMs(){ return (G.state && G.state.paused && G.state.pausedAt) ? G.state.pausedAt : Date.now(); }
 function getRemainingSeconds(){
   const cfg = getTimerConfig();
   if(!cfg || !G.state.questionStartedAt) return null;
-  const elapsed = (Date.now() - G.state.questionStartedAt) / 1000;
+  const elapsed = (nowMs() - G.state.questionStartedAt) / 1000;
   return Math.max(0, Math.ceil(cfg.sec - elapsed));
 }
 
@@ -749,7 +783,7 @@ function clueTimerConfig(){
 function clueRemainingSecondsFor(clueState){
   const cfg = clueTimerConfig();
   if(!cfg || !clueState || !clueState.startedAt) return null;
-  const elapsed = (Date.now() - clueState.startedAt) / 1000;
+  const elapsed = (nowMs() - clueState.startedAt) / 1000;
   return Math.max(0, Math.ceil(cfg.sec - elapsed));
 }
 function ensureMyClueState(qIndex){
@@ -1426,6 +1460,7 @@ function normalizeText(s){
 }
 
 async function scoreQuestion(qIndex){
+  await undoQuestion(qIndex); // ponovno bodovanje ne smije dvaput zbrojiti bodove
   const q = activeQuiz().questions[qIndex];
   const playersSnap = await db.ref('players').once('value');
   const players = playersSnap.val() || {};
@@ -1558,7 +1593,7 @@ function answeredStripHTML(players){
 function sideBoardHTML(players, scores, showDelta, from, to){
   const all = Object.keys(players).map(pid=>({pid,name:players[pid].name||'Igrač',score:scores[pid]||0,delta:(G.round&&G.round[pid])||0})).sort((a,b)=>b.score-a.score);
   const rows = all.map((r,i)=>({...r,rank:i+1})).slice(from||0, to||8);
-  return rows.map(r=>`<div class="sc-row ${r.rank===1?'first':''}"><span class="sc-rank">${r.rank}</span>${avatarHTML(players[r.pid],'width:1.5em;height:1.5em;font-size:.55em;flex:none;')}<span class="sc-name">${r.name}</span>${showDelta&&r.delta>0?`<span class="sc-delta">+${r.delta}</span>`:''}<b class="sc-pts">${r.score}</b></div>`).join('') || '<div class="center-note">Još nema bodova</div>';
+  return rows.map(r=>`<div class="sc-row ${r.rank===1?'first':''}"><span class="sc-rank">${r.rank}</span>${avatarHTML(players[r.pid],'width:1.5em;height:1.5em;font-size:.55em;flex:none;')}<span class="sc-name">${r.name}</span>${showDelta&&r.delta>0?`<span class="sc-delta">+${r.delta}</span>`:''}<b class="sc-pts" ${showDelta&&r.delta>0?`data-from="${r.score-r.delta}" data-to="${r.score}"`:''}>${r.score}</b></div>`).join('') || '<div class="center-note">Još nema bodova</div>';
 }
 function votersHTML(players, k){
   const v = Object.keys(players).filter(pid=>G.answers[pid] && G.answers[pid].value === k);
@@ -2027,6 +2062,7 @@ function renderInner(){
   const boardBtn = document.getElementById('btn-board');
   boardBtn.style.display = (ME && ME.role !== 'display') ? 'flex' : 'none';
   renderScoreboardModal();
+  syncOverlays();
 
   if(!ME && !sessionRestoreDone && hasSavedSession()){
     app.style.maxWidth = '460px';
@@ -2117,7 +2153,7 @@ function renderInner(){
     if(G.state.phase === 'question'){
       const totalP = Object.keys(hostPlayers).length;
       const answeredP = Object.keys(G.answers).length;
-      if(totalP > 0 && answeredP >= totalP && autoClosedFor !== G.state.qIndex){
+      if(totalP > 0 && answeredP >= totalP && autoClosedFor !== G.state.qIndex && !G.state.paused){
         autoClosedFor = G.state.qIndex;
         scoreQuestion(G.state.qIndex).then(()=> db.ref('state').update({ phase:'reveal' }));
       }
@@ -2157,6 +2193,8 @@ function joinScreenHTML(){
       ${installBoxHTML()}
       <div class="home-admin">
         <a href="upute.html" style="color:var(--muted); font-size:12px; text-decoration:none;">Kako igrati</a>
+        <span style="color:var(--muted); opacity:.5; margin:0 8px;">·</span>
+        <a href="#" data-open-history="1" style="color:var(--muted); font-size:12px; text-decoration:none;">Povijest igara</a>
         <span style="color:var(--muted); opacity:.5; margin:0 8px;">·</span>
         <a href="admin.html" target="_blank" rel="noopener" style="color:var(--muted); font-size:12px; text-decoration:none;">Upravljanje pitanjima</a>
       </div>
@@ -2320,7 +2358,7 @@ function hostQTimerConfig(){
 function getHostQRemainingSeconds(){
   const cfg = hostQTimerConfig();
   if(!cfg || !G.state.hostQStartedAt) return null;
-  const elapsed = (Date.now() - G.state.hostQStartedAt) / 1000;
+  const elapsed = (nowMs() - G.state.hostQStartedAt) / 1000;
   return Math.max(0, Math.ceil(cfg.sec - elapsed));
 }
 function hostQTimerPillHTML(){
@@ -2430,6 +2468,7 @@ async function triggerHostQuestion(returnState, preferHard){
 
 // Nakon svakog pitanja/pauze - 10% šanse da se ubaci nasumično pitanje za voditelja prije nego se ide dalje
 async function advanceQuiz(targetQIndex, isEnd){
+  if(!isEnd) await clearQuestion(targetQIndex); // ako se vraćamo na već odigrano pitanje, kreće ispočetka
   const totalQ = activeQuiz().questions.length;
   const nearEnd = isEnd || targetQIndex >= totalQ - 1;
   const hasTrivia = Object.keys(G.hostTrivia).length > 0;
@@ -2545,6 +2584,8 @@ function hostScreenHTML(state, players, scores){
           </div>
           ${existingList}
           ${addNewBtn}
+          ${state.quizId ? '<button class="ghost" data-open-preview="1" style="margin-top:10px;">Pregledaj pitanja prije igre</button>' : ''}
+          <button class="ghost" data-open-history="1" style="margin-top:8px;">Povijest igara</button>
         </div>
         ${settingsCard}
         <div class="card">
@@ -2591,6 +2632,7 @@ function hostScreenHTML(state, players, scores){
       </div>
       <div class="footer-bar"><div class="inner">
         ${q.type === 'clues' ? `<button class="ghost" id="btn-shared-next" style="margin-bottom:8px;" ${sharedOpen() >= 5 ? 'disabled' : ''}>${(q.media && q.media.tiles) ? '🔓 Otvori sljedeću pločicu za sve' : '🔓 Otvori sljedeću natuknicu za sve'} (${sharedOpen()}/5)</button>` : ''}
+        <div class="host-tools"><button class="ghost small" id="btn-skip">Preskoči pitanje</button></div>
         <button class="primary" id="btn-reveal">Zatvori pitanje i pokaži rezultate 🎯</button>
       </div></div>
     `;
@@ -2656,8 +2698,10 @@ function hostScreenHTML(state, players, scores){
           <div style="font-weight:600; font-size:14px; color:var(--muted); margin-bottom:10px;">Trenutna ljestvica</div>
           ${scoreboardHTML(players, scores, ME.id)}
         </div>
+        ${adjustCardHTML(players, scores)}
       </div>
       <div class="footer-bar"><div class="inner">
+        <div class="host-tools">${state.qIndex > 0 ? '<button class="ghost small" id="btn-prev">← Prethodno pitanje</button>' : ''}<button class="ghost small" id="btn-replay">Ponovi ovo pitanje</button></div>
         <button class="primary" id="btn-next">${isLast ? 'Prikaži konačne rezultate 🏆' : 'Sljedeće pitanje ➡️'}</button>
       </div></div>
     `;
@@ -2670,6 +2714,8 @@ function hostScreenHTML(state, players, scores){
         <div class="big-emoji pop-in">🏆</div>
         <h1 class="title-hero" style="text-align:center;">Konačna ljestvica</h1>
         <div class="card">${scoreboardHTML(players, scores, ME.id)}</div>
+        ${adjustCardHTML(players, scores)}
+        <button class="ghost" data-open-history="1" style="margin-bottom:10px;">Povijest igara</button>
         <p class="sub" style="text-align:center;">Sad se javno pije za pobjednika. Živjeli! 🥂</p>
       </div>
       <div class="footer-bar"><div class="inner">
@@ -3126,7 +3172,11 @@ function init(){
       hostQRevealed: !!raw.hostQRevealed,
       hostQCount: typeof raw.hostQCount === 'number' ? raw.hostQCount : 0,
       hostQUsed: raw.hostQUsed || {},
-      hostQStartedAt: raw.hostQStartedAt || null
+      hostQStartedAt: raw.hostQStartedAt || null,
+      paused: !!raw.paused,
+      pausedAt: raw.pausedAt || null,
+      pauseMsg: raw.pauseMsg || '',
+      historyKey: raw.historyKey || null
     };
     const qChanged = newState.qIndex !== G.state.qIndex;
     G.state = newState;
@@ -3214,6 +3264,249 @@ function init(){
     }
   }, 1000);
 }
+
+/* ================= Voditelj: pauza, pregled kviza, povijest, preskakanje, ručni bodovi ================= */
+function esc2(t){ return escHtml(String(t == null ? '' : t)); }
+function iAmHost(){ return !!(ME && ME.role !== 'display' && G.state.hostId === ME.id); }
+const SVG_PAUSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></svg>';
+
+/* --- Brisanje/ponovno bodovanje pitanja (da se bodovi nikad ne zbrajaju dvaput) --- */
+async function undoQuestion(qIndex){
+  const rs = await db.ref('round/' + qIndex).once('value');
+  const round = rs.val();
+  if(!round) return;
+  const sc = (await db.ref('scores').once('value')).val() || {};
+  Object.keys(round).forEach(pid=>{ sc[pid] = (sc[pid] || 0) - (round[pid] || 0); });
+  await db.ref('scores').set(sc);
+  await db.ref('round/' + qIndex).remove();
+}
+async function clearQuestion(qIndex){
+  await undoQuestion(qIndex);
+  await db.ref('answers/' + qIndex).remove();
+}
+
+/* --- Pauza igre --- */
+async function pauseGame(){ await db.ref('state').update({ paused:true, pausedAt:Date.now(), pauseMsg:'' }); }
+async function resumeGame(){
+  const st = G.state;
+  const delta = st.pausedAt ? Math.max(0, Date.now() - st.pausedAt) : 0;
+  const upd = { paused:null, pausedAt:null, pauseMsg:null };
+  if(st.questionStartedAt) upd.questionStartedAt = st.questionStartedAt + delta;
+  if(st.hostQStartedAt) upd.hostQStartedAt = st.hostQStartedAt + delta;
+  try{
+    const v = (await db.ref('playerClues/' + st.qIndex).once('value')).val() || {};
+    const u = {};
+    Object.keys(v).forEach(pid=>{ if(v[pid] && v[pid].startedAt) u[pid + '/startedAt'] = v[pid].startedAt + delta; });
+    if(Object.keys(u).length) await db.ref('playerClues/' + st.qIndex).update(u);
+  }catch(e){}
+  await db.ref('state').update(upd);
+}
+function syncPauseUI(){
+  let ov = document.getElementById('pause-overlay');
+  const paused = !!(ME && G.state.paused);
+  if(!paused){ if(ov) ov.remove(); }
+  else {
+    const host = iAmHost();
+    const msg = G.state.pauseMsg || '';
+    const sig = (host ? 'h' : 'p') + '|' + msg + '|' + (ME.role === 'display' ? 'd' : 'm');
+    if(!ov){ ov = document.createElement('div'); ov.id = 'pause-overlay'; document.body.appendChild(ov); }
+    if(ov.dataset.sig !== sig){
+      ov.dataset.sig = sig;
+      ov.className = ME.role === 'display' ? 'pause-display' : '';
+      ov.innerHTML = '<div class="po-in"><div class="po-ic">' + SVG_PAUSE + '</div><div class="po-t">Igra je pauzirana</div><div class="po-m">' + (msg ? esc2(msg) : 'Vraćamo se za trenutak.') + '</div>' +
+        (host ? '<input type="text" id="pause-msg" placeholder="Poruka za sve (npr. pauza za piće)" value="' + esc2(msg) + '" maxlength="80"><button class="primary" id="btn-resume">Nastavi igru</button>' : '') + '</div>';
+    }
+  }
+  let fab = document.getElementById('pause-fab');
+  const showFab = iAmHost() && !G.state.paused && ['question','reveal','hostq'].indexOf(G.state.phase) >= 0;
+  if(!showFab){ if(fab) fab.remove(); }
+  else if(!fab){
+    fab = document.createElement('button'); fab.id = 'pause-fab'; fab.type = 'button';
+    fab.innerHTML = SVG_PAUSE + '<span>Pauza</span>';
+    document.body.appendChild(fab);
+  }
+}
+
+/* --- Pregled kviza prije igre (lobi) --- */
+let previewOpen = false, previewSig = '';
+function previewQHTML(q, i){
+  if(!q) return '';
+  const tl = q.type === 'break' ? 'Pauza' : (TYPE_LABELS[q.type] || q.type);
+  let body = '';
+  if(q.type === 'mc'){
+    body = '<div class="pv-opts">' + (q.options || []).map((o, k)=>'<div class="pv-opt ' + (k === q.correct ? 'ok' : '') + '"><b>' + 'ABCD'[k] + '</b>' + esc2(o) + '</div>').join('') + '</div>';
+  } else if(q.type === 'num'){
+    body = '<div class="pv-ans">Točno: <b>' + esc2(q.correct) + ' ' + esc2(q.unit || '') + '</b></div>';
+  } else if(q.type === 'open' || q.type === 'clues'){
+    const cl = (q.clues || []).filter(Boolean);
+    body = (cl.length ? '<ol class="pv-cl">' + cl.map(c=>'<li>' + esc2(c) + '</li>').join('') + '</ol>' : '') + '<div class="pv-ans">Točno: <b>' + esc2(q.correct) + '</b>' + (q.special ? ' · posebna kategorija' : '') + '</div>';
+  } else {
+    body = '<div class="pv-ans">Pauza s ljestvicom.</div>';
+  }
+  let media = '';
+  if(q.media){
+    if(q.media.image){
+      const d = getMedia(q.media.image);
+      if(!d) media += '<div class="pv-ph">Učitavam sliku...</div>';
+      else if(d.kind === 'missing') media += '<div class="pv-ph bad">Slika nedostaje!</div>';
+      else media += '<img class="pv-img" src="' + d.url + '" alt="">' + (q.media.tiles ? '<div class="pv-ph">Otkriva se u ' + q.media.tiles.length + ' pločica</div>' : '');
+    }
+    if(q.media.audio){
+      const d = getMedia(q.media.audio);
+      if(!d) media += '<div class="pv-ph">Učitavam zvuk...</div>';
+      else if(d.kind === 'missing') media += '<div class="pv-ph bad">Zvuk nedostaje!</div>';
+      else media += '<audio controls preload="none" src="' + d.url + '"></audio>';
+    }
+  }
+  return '<div class="pv-q"><div class="pv-h"><span class="pv-n">' + (i + 1) + '</span><span class="pv-tag">' + esc2(tl) + '</span></div><div class="pv-t">' + esc2(q.text) + '</div>' + body + media + '</div>';
+}
+function syncPreview(){
+  let ov = document.getElementById('preview-overlay');
+  const show = previewOpen && iAmHost() && G.state.quizId && G.state.phase === 'lobby';
+  if(!show){ if(ov) ov.remove(); previewSig = ''; if(previewOpen && !(iAmHost() && G.state.phase === 'lobby')) previewOpen = false; return; }
+  const quiz = activeQuiz(); const qs = quiz.questions || [];
+  qs.forEach(q=>{ if(q && q.media){ if(q.media.image) getMedia(q.media.image); if(q.media.audio) getMedia(q.media.audio); } });
+  const sig = G.state.quizId + '|' + Object.keys(G.media).length + '|' + qs.length;
+  if(ov && sig === previewSig) return;
+  previewSig = sig;
+  const keep = ov ? (ov.querySelector('.pv-body') || {}).scrollTop || 0 : 0;
+  if(!ov){ ov = document.createElement('div'); ov.id = 'preview-overlay'; document.body.appendChild(ov); }
+  const miss = qs.filter(q=>q && q.media && ((q.media.image && G.media[q.media.image] && G.media[q.media.image].kind === 'missing') || (q.media.audio && G.media[q.media.audio] && G.media[q.media.audio].kind === 'missing'))).length;
+  ov.innerHTML = '<div class="pv-sheet"><div class="pv-top"><div><div class="pv-title">' + esc2(quiz.title || 'Kviz') + '</div><div class="pv-sub">' + qs.length + ' pitanja' + (miss ? ' · <span style="color:#FDBA74;">' + miss + ' s nedostajućim medijem</span>' : '') + '</div></div><button class="ghost small" id="btn-preview-close" style="width:auto;">Zatvori</button></div><div class="pv-body">' + (qs.map((q, i)=>previewQHTML(q, i)).join('') || '<div class="center-note">Kviz nema pitanja.</div>') + '</div></div>';
+  const b = ov.querySelector('.pv-body'); if(b) b.scrollTop = keep;
+}
+
+/* --- Povijest igara --- */
+let historyOpen = false, historyData = null;
+function fmtDateTime(ts){
+  const d = new Date(ts); const p = n => (n < 10 ? '0' : '') + n;
+  return d.getDate() + '.' + (d.getMonth() + 1) + '.' + d.getFullYear() + '. ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function renderHistory(){
+  let ov = document.getElementById('hist-overlay');
+  if(!historyOpen){ if(ov) ov.remove(); return; }
+  if(!ov){ ov = document.createElement('div'); ov.id = 'hist-overlay'; document.body.appendChild(ov); }
+  let body;
+  if(historyData === null) body = '<div class="center-note" style="padding-top:30px;">Učitavam povijest...</div>';
+  else if(historyData.__error) body = '<div class="card"><p class="sub" style="margin:0;">Povijest se ne može učitati. U Firebase pravila treba dodati čvor <b>history</b> (vidi firebase_pravila.json).</p></div>';
+  else {
+    const keys = Object.keys(historyData).sort((a, b)=>(historyData[b].ts || 0) - (historyData[a].ts || 0));
+    body = keys.map(k=>{
+      const g = historyData[k]; const pl = g.players || [];
+      const w = pl[0];
+      return '<details class="hist-item"><summary><span class="hi-main"><b>' + esc2(g.quiz || 'Kviz') + '</b><small>' + fmtDateTime(g.ts || 0) + ' · ' + pl.length + ' igrača</small></span><span class="hi-win">' + (w ? esc2(w.name) + ' <b>' + w.score + '</b>' : '') + '</span></summary>' +
+        '<div class="hi-table">' + pl.map((p, i)=>'<div class="hi-row"><span class="hi-r">' + (i + 1) + '</span><span class="hi-n">' + esc2(p.name) + '</span><b>' + p.score + '</b></div>').join('') +
+        '<button class="ghost small hi-del" data-hist-del="' + k + '" style="width:auto; margin-top:8px;">Obriši zapis</button></div></details>';
+    }).join('') || '<div class="center-note" style="padding-top:30px;">Još nema spremljenih igara. Igra se sprema kad završi.</div>';
+  }
+  ov.innerHTML = '<div class="pv-sheet"><div class="pv-top"><div class="pv-title">Povijest igara</div><button class="ghost small" id="btn-hist-close" style="width:auto;">Zatvori</button></div><div class="pv-body">' + body + '</div></div>';
+}
+async function openHistory(){
+  historyOpen = true; historyData = null; renderHistory();
+  try{ historyData = (await db.ref('history').once('value')).val() || {}; }catch(e){ historyData = { __error:true }; }
+  renderHistory();
+}
+let histSaving = false, histKeyLocal = null, histLastSig = '';
+async function saveHistory(){
+  if(histSaving || !iAmHost() || G.state.phase !== 'end') return;
+  const pl = gamePlayers(); const sc = G.scores || {};
+  const rows = Object.keys(pl).map(pid=>({ name: pl[pid].name || 'Igrač', score: sc[pid] || 0 })).sort((a, b)=>b.score - a.score);
+  if(!rows.length) return;
+  const sig = JSON.stringify(rows) + '|' + G.state.quizId;
+  if(sig === histLastSig) return;          // nema promjene od zadnjeg spremanja
+  histSaving = true;
+  try{
+    const quiz = activeQuiz();
+    let key = G.state.historyKey || histKeyLocal;
+    if(!key){ key = db.ref('history').push().key; histKeyLocal = key; await db.ref('state/historyKey').set(key); }
+    await db.ref('history/' + key).set({ ts: Date.now(), quiz: quiz.title || '', questions: (quiz.questions || []).length, players: rows });
+    histLastSig = sig;
+  }catch(e){} finally { histSaving = false; }
+}
+
+/* --- Ručni ispravak bodova --- */
+let adjOpen = false;
+function adjustCardHTML(players, scores){
+  const rows = Object.keys(players).map(pid=>'<div class="adj-row"><span class="adj-n">' + esc2(players[pid].name || 'Igrač') + '</span><button class="ghost small adj-btn" data-pid="' + pid + '" data-d="-1">−1</button><b class="adj-s">' + ((scores && scores[pid]) || 0) + '</b><button class="ghost small adj-btn" data-pid="' + pid + '" data-d="1">+1</button></div>').join('');
+  return '<details class="card" id="adj-card" ' + (adjOpen ? 'open' : '') + '><summary style="cursor:pointer; font-weight:600; font-size:14px; color:var(--muted);">Ispravi bodove ručno</summary><div style="margin-top:10px;">' + (rows || '<div class="center-note">Nema igrača.</div>') + '</div></details>';
+}
+
+/* --- Preskoči / prethodno / ponovi --- */
+async function skipQuestion(){
+  if(!confirm('Preskočiti ovo pitanje? Odgovori i bodovi za njega se brišu.')) return;
+  const idx = G.state.qIndex;
+  await clearQuestion(idx);
+  advanceQuiz(idx + 1, idx === activeQuiz().questions.length - 1);
+}
+async function prevQuestion(){
+  const idx = G.state.qIndex; if(idx <= 0) return;
+  const prev = activeQuiz().questions[idx - 1];
+  db.ref('state').update(prev && prev.type === 'break' ? { phase:'question', qIndex: idx - 1, cluesOpen:1 } : { phase:'reveal', qIndex: idx - 1 });
+}
+async function replayQuestion(){
+  if(!confirm('Ponoviti ovo pitanje? Odgovori i bodovi za njega se brišu, a igrači odgovaraju ispočetka.')) return;
+  const idx = G.state.qIndex;
+  await clearQuestion(idx);
+  await db.ref('playerClues/' + idx).remove();
+  autoClosedFor = null;
+  db.ref('state').update({ phase:'question', qIndex: idx, cluesOpen:1, questionStartedAt: firebase.database.ServerValue.TIMESTAMP });
+}
+
+function syncOverlays(){
+  syncPauseUI(); syncPreview();
+  if(G.state.phase === 'end' && iAmHost()) saveHistory();
+  else if(G.state.phase !== 'end'){ histKeyLocal = null; histLastSig = ''; }
+}
+
+document.addEventListener('click', async (e)=>{
+  const t = e.target.closest ? e.target : null; if(!t) return;
+  const c = sel => t.closest(sel);
+  if(c('#btn-resume')){ resumeGame(); return; }
+  if(c('#pause-fab')){ pauseGame(); return; }
+  if(c('[data-open-preview]')){ previewOpen = true; previewSig = ''; syncPreview(); return; }
+  if(c('#btn-preview-close')){ previewOpen = false; syncPreview(); return; }
+  if(c('[data-open-history]')){ e.preventDefault(); openHistory(); return; }
+  if(c('#btn-hist-close')){ historyOpen = false; renderHistory(); return; }
+  const del = c('[data-hist-del]');
+  if(del){ if(confirm('Obrisati ovaj zapis iz povijesti?')){ await db.ref('history/' + del.dataset.histDel).remove(); try{ historyData = (await db.ref('history').once('value')).val() || {}; }catch(er){} renderHistory(); } return; }
+  if(c('#btn-skip')){ skipQuestion(); return; }
+  if(c('#btn-prev')){ prevQuestion(); return; }
+  if(c('#btn-replay')){ replayQuestion(); return; }
+  const adj = c('.adj-btn');
+  if(adj){
+    const pid = adj.dataset.pid, d = parseInt(adj.dataset.d, 10);
+    await db.ref('scores/' + pid).transaction(v => (v || 0) + d);
+    if(G.state.phase === 'reveal') await db.ref('round/' + G.state.qIndex + '/' + pid).transaction(v => (v || 0) + d);
+    if(G.state.phase === 'end') saveHistory();
+    return;
+  }
+});
+document.addEventListener('change', (e)=>{
+  if(e.target && e.target.id === 'pause-msg' && iAmHost()) db.ref('state/pauseMsg').set(e.target.value || '');
+});
+document.addEventListener('toggle', (e)=>{ if(e.target && e.target.id === 'adj-card') adjOpen = e.target.open; }, true);
+
+/* --- Animacija bodova na ljestvici (brojka se "popne") --- */
+let lastAnimKey = '', animRunning = false;
+function animateScores(){
+  const els = document.querySelectorAll('.sc-pts[data-from]');
+  if(!els.length) return;
+  const key = G.state.quizId + ':' + G.state.qIndex + ':' + G.state.phase;
+  if(key === lastAnimKey || animRunning) return;
+  lastAnimKey = key; animRunning = true;
+  const t0 = performance.now(), dur = 1100;
+  (function step(now){
+    const p = Math.min(1, (now - t0) / dur), ease = 1 - Math.pow(1 - p, 3);
+    document.querySelectorAll('.sc-pts[data-from]').forEach(el=>{
+      const a = +el.dataset.from, b = +el.dataset.to;
+      el.textContent = Math.round(a + (b - a) * ease);
+      el.classList.toggle('counting', p < 1);
+    });
+    if(p < 1) requestAnimationFrame(step); else animRunning = false;
+  })(t0);
+}
+new MutationObserver(()=>{ requestAnimationFrame(animateScores); }).observe(document.getElementById('app'), { childList:true, subtree:true });
+
 
 init();
 
