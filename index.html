@@ -455,8 +455,21 @@ function ensureMyClueState(qIndex){
   if(G.playerClues[ME.id]) return;
   db.ref('playerClues/' + qIndex + '/' + ME.id).set({ cluesOpen: 1, startedAt: firebase.database.ServerValue.TIMESTAMP });
 }
+// Zajednički broj otvorenih natuknica/pločica (otvara ga voditelj na velikom ekranu) - nitko ne može biti ispod toga
+function sharedOpen(){ return Math.min(Math.max(G.state.cluesOpen || 1, 1), 5); }
+function effOpenFor(cs){ return Math.min(Math.max(sharedOpen(), (cs && cs.cluesOpen) || 1), 5); }
+function myEffOpen(){ return effOpenFor(myClueState()); }
+function sharedCluesHTML(q, showAll){
+  if(!q || !q.clues || (q.media && q.media.tiles)) return '';
+  const n = sharedOpen();
+  return q.clues.map((c,i)=>{
+    if(i >= n && !showAll) return '';
+    const dim = i >= n ? 'opacity:.4;' : '';
+    return `<div class="player-chip" style="${dim}"><div class="name-row"><div class="avatar">${i+1}</div><div>${c}</div></div></div>`;
+  }).join('');
+}
 function openNextClueForMe(qIndex, current){
-  const next = Math.min((current.cluesOpen||1) + 1, 5);
+  const next = Math.min(effOpenFor(current) + 1, 5);
   db.ref('playerClues/' + qIndex + '/' + ME.id).set({ cluesOpen: next, startedAt: firebase.database.ServerValue.TIMESTAMP });
 }
 /* ---------- Slike i zvuk uz pitanja ---------- */
@@ -545,7 +558,7 @@ function questionMediaHTML(q, revealed){
       let tilesHTML = '';
       if(m.tiles && !revealed){
         const isPlayer = ME && ME.role === 'player' && G.state.hostId !== ME.id;
-        const open = isPlayer ? (myClueState().cluesOpen || 1) : 0;
+        const open = isPlayer ? myEffOpen() : sharedOpen();
         tilesHTML = m.tiles.map((t,i)=> (i + 1 > open)
           ? `<div class="tile" style="left:${t[0]}%; top:${t[1]}%; width:${t[2]}%; height:${t[3]}%;">${i+1}.</div>` : '').join('');
       }
@@ -1215,7 +1228,7 @@ function cluePlayerListHTML(players){
     const cs = (G.playerClues && G.playerClues[pid]) || { cluesOpen: 1 };
     const remaining = clueRemainingSecondsFor(cs);
     const timeTxt = remaining === null ? '' : ` · ⏱️ ${remaining}s`;
-    return `<div class="player-chip"><div class="name-row">${avatarHTML(players[pid])}<div>${name}</div></div><div style="color:var(--muted); font-size:13px;">${cs.cluesOpen||1}/5${timeTxt}</div></div>`;
+    return `<div class="player-chip"><div class="name-row">${avatarHTML(players[pid])}<div>${name}</div></div><div style="color:var(--muted); font-size:13px;">${effOpenFor(cs)}/5${timeTxt}</div></div>`;
   }).join('');
 }
 
@@ -1503,6 +1516,19 @@ let autoClosedFor = null;
 let autoClueAdvancedFor = null; // "qIndex:cluesOpen" - da se auto-otvaranje sljedeće natuknice ne pokrene više puta
 
 function render(){
+  const el0 = document.getElementById('text-input');
+  const v0 = el0 ? el0.value : '';
+  const foc0 = !!el0 && document.activeElement === el0;
+  const k0 = el0 ? el0.dataset.k : null;
+  renderInner();
+  const el1 = document.getElementById('text-input');
+  if(el1){
+    const k1 = G.state.qIndex + ':' + G.state.phase;
+    if(v0 && k0 === k1 && !el1.value){ el1.value = v0; if(foc0) el1.focus(); }
+    el1.dataset.k = k1;
+  }
+}
+function renderInner(){
   syncAudio();
   preloadMedia();
   const activeEl = document.activeElement;
@@ -1510,7 +1536,7 @@ function render(){
   const myAnswered = (ME && G.answers[ME.id] !== undefined);
   const myClueCount = (ME && G.playerClues && G.playerClues[ME.id] && G.playerClues[ME.id].cluesOpen) || 0;
   const timeUpNow = !!(getTimerConfig() && getRemainingSeconds() <= 0);
-  const currentKey = (ME ? ME.id + ':' + ME.role : 'none') + ':' + G.state.phase + ':' + G.state.qIndex + ':' + myClueCount + ':' + myAnswered + ':' + timeUpNow + ':' + !!G.state.hostQRevealed + ':' + Object.keys(G.powerUse||{}).map(k=>k+(G.powerUse[k].key||'')+(G.powerUse[k].tries||0)).join(',');
+  const currentKey = (ME ? ME.id + ':' + ME.role : 'none') + ':' + G.state.phase + ':' + G.state.qIndex + ':' + myClueCount + ':' + myAnswered + ':' + timeUpNow + ':' + !!G.state.hostQRevealed + ':' + sharedOpen() + ':' + Object.keys(G.powerUse||{}).map(k=>k+(G.powerUse[k].key||'')+(G.powerUse[k].tries||0)).join(',');
   if(typingInInput && currentKey === lastRenderKey){
     return; // ništa relevantno za ovaj ekran se nije promijenilo - ne diraj input dok korisnik piše
   }
@@ -2086,7 +2112,8 @@ function hostScreenHTML(state, players, scores){
     const answered = Object.keys(G.answers).length;
     const cluesBlock = q.type === 'clues' ? `
       <div class="card">
-        <div class="qcount">Napredak igrača (svatko svojim tempom)</div>
+        <div class="qcount">Otvoreno za sve: ${sharedOpen()}/5 · igrači mogu otvarati i sami unaprijed</div>
+        ${sharedCluesHTML(q, true)}
         ${cluePlayerListHTML(players)}
       </div>
     ` : '';
@@ -2105,6 +2132,7 @@ function hostScreenHTML(state, players, scores){
         ` : ''}
       </div>
       <div class="footer-bar"><div class="inner">
+        ${q.type === 'clues' ? `<button class="ghost" id="btn-shared-next" style="margin-bottom:8px;" ${sharedOpen() >= 5 ? 'disabled' : ''}>${(q.media && q.media.tiles) ? '🔓 Otvori sljedeću pločicu za sve' : '🔓 Otvori sljedeću natuknicu za sve'} (${sharedOpen()}/5)</button>` : ''}
         <button class="primary" id="btn-reveal">Zatvori pitanje i pokaži rezultate 🎯</button>
       </div></div>
     `;
@@ -2217,6 +2245,9 @@ function bindHost(state){
   document.querySelectorAll('.timer-sec').forEach(inp => inp.addEventListener('change', saveQuizSettings));
   document.getElementById('btn-start')?.addEventListener('click', ()=>{
     advanceQuiz(0, false);
+  });
+  document.getElementById('btn-shared-next')?.addEventListener('click', ()=>{
+    db.ref('state/cluesOpen').set(Math.min(sharedOpen() + 1, 5));
   });
   document.getElementById('btn-reveal')?.addEventListener('click', async ()=>{
     await scoreQuestion(state.qIndex);
@@ -2350,7 +2381,7 @@ function playerScreenHTML(state, players, scores){
     } else {
       ensureMyClueState(state.qIndex);
       const myClues = myClueState();
-      const myOpen = myClues.cluesOpen || 1;
+      const myOpen = myEffOpen();
       const myRemaining = clueRemainingSecondsFor(myClues);
       const cluesShown = (q.media && q.media.tiles) ? '' : q.clues.slice(0, myOpen).map((c,i)=>`<div class="player-chip"><div class="name-row"><div class="avatar">${i+1}</div><div>${c}</div></div></div>`).join('');
       const timerHTML = myRemaining !== null ? `<div class="timer-banner ${myRemaining<=5?'critical':''}" id="timer-pill">⏱️ <span id="timer-num">${myRemaining}</span></div>` : '';
@@ -2463,7 +2494,7 @@ function bindPlayer(state){
     textBtn.disabled = true;
     const payload = { value: val, ts: firebase.database.ServerValue.TIMESTAMP };
     if(activeQuiz().questions[state.qIndex].type === 'clues'){
-      payload.cluesOpen = myClueState().cluesOpen || 1;
+      payload.cluesOpen = myEffOpen();
     }
     db.ref('answers/' + state.qIndex + '/' + ME.id).set(payload);
   });
@@ -2521,7 +2552,7 @@ function displayScreenHTML(state, players, scores){
     } else if(q.type === 'open'){
       opts = `<p class="sub">Igrači upisuju odgovor na mobitelu${q.special ? ' · ⭐ posebna kategorija' : ''}</p>`;
     } else {
-      opts = `<div class="card stage-board" style="text-align:left;">${cluePlayerListHTML(players)}</div><p class="sub" style="margin-top:14px;">Svaki igrač otvara natuknice svojim tempom</p>`;
+      opts = `<div class="players-list" style="margin:10px 0;">${sharedCluesHTML(q, false)}</div><div class="card stage-board" style="text-align:left;">${cluePlayerListHTML(players)}</div><p class="sub" style="margin-top:14px;">Otvoreno za sve: ${sharedOpen()}/5 · igrači mogu otvarati i sami unaprijed</p>`;
     }
     return `
       <div class="stage">
@@ -2693,7 +2724,7 @@ function init(){
 
       if(iAmPlayingClues && G.answers[ME.id] === undefined){
         const myClues = myClueState();
-        const myOpen = myClues.cluesOpen || 1;
+        const myOpen = myEffOpen();
         const myKey = G.state.qIndex + ':' + ME.id + ':' + myOpen;
         if(autoClueAdvancedFor !== myKey){
           autoClueAdvancedFor = myKey;
