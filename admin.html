@@ -85,6 +85,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="config.js"></script>
 <script>
 firebase.initializeApp(firebaseConfig);
@@ -178,7 +179,7 @@ function rowMediaFiles(row){
   if(aud){
     mf.audio = aud;
     mf.audioStart = Math.max(parseFloat(row.zvuk_start) || 0, 0);
-    mf.audioLen = Math.min(Math.max(parseFloat(row.zvuk_trajanje) || 30, 3), 60);
+    mf.audioLen = Math.min(Math.max(parseFloat(row.zvuk_trajanje) || 30, 3), 120);
   }
   const pl = String(row.plocice || '').trim();
   if(pl){ mf.tilesRaw = pl; mf.tiles = parseTiles(pl); }
@@ -205,7 +206,8 @@ function parseImportRows(rows){
     if(tip === 'abcd' || tip === 'izbor'){
       const opts = ['opcijaA','opcijaB','opcijaC','opcijaD'].map(k => String(row[k] || '').trim());
       if(opts.some(o=>!o)){ errors.push(`Redak ${rowNum}: nedostaje jedna od opcija A-D.`); return; }
-      const correctNum = parseInt(row.tocno, 10);
+      const letterIdx = 'ABCD'.indexOf(String(row.tocno || '').trim().toUpperCase());
+      const correctNum = (String(row.tocno || '').trim().length === 1 && letterIdx >= 0) ? letterIdx + 1 : parseInt(row.tocno, 10);
       if(!correctNum || correctNum < 1 || correctNum > 4){ errors.push(`Redak ${rowNum}: 'tocno' mora biti broj 1-4.`); return; }
       questions.push({ type:'mc', text: pitanje, options: opts, correct: correctNum - 1, category: kategorija, ...mfProp(row) });
     } else if(tip === 'broj'){
@@ -236,7 +238,164 @@ function parseImportRows(rows){
   return { questions, errors };
 }
 
+
+/* ---------- Uvoz iz PowerPointa (.pptx) ---------- */
+// Jedan slajd = jedno pitanje. Naslov slajda = pitanje. Podaci (tip:, A:, tocno: ...) su u Bilješkama.
+// Slika i zvuk na slajdu se učitavaju sami (ne treba ih posebno odabirati).
+function pptxRels(xmlText, baseDir){
+  const map = {};
+  if(!xmlText) return map;
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  Array.from(doc.getElementsByTagName('Relationship')).forEach(r=>{
+    let t = r.getAttribute('Target') || '';
+    if(r.getAttribute('TargetMode') !== 'External'){
+      const parts = (t.startsWith('/') ? t.slice(1) : baseDir + '/' + t).split('/');
+      const out = [];
+      parts.forEach(p=>{ if(p === '..') out.pop(); else if(p && p !== '.') out.push(p); });
+      t = out.join('/');
+    }
+    map[r.getAttribute('Id')] = { type: r.getAttribute('Type') || '', target: t };
+  });
+  return map;
+}
+function pptxParaLines(shape){
+  return Array.from(shape.getElementsByTagName('a:p')).map(p=>{
+    let out = '';
+    Array.from(p.childNodes).forEach(n=>{
+      if(n.nodeName === 'a:r' || n.nodeName === 'a:fld'){ const t = n.getElementsByTagName('a:t')[0]; if(t) out += t.textContent; }
+      else if(n.nodeName === 'a:br') out += ' ';
+    });
+    return out;
+  }).flatMap(t=>t.split(/\r?\n|\v/).map(x=>x.trim()));
+}
+function pptxPhType(sp){
+  const ph = sp.getElementsByTagName('p:ph')[0];
+  return ph ? (ph.getAttribute('type') || 'body') : null;
+}
+function pptxNoteKey(k){
+  k = k.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g,'d').replace(/\s+/g,'_');
+  if(['a','b','c','d'].includes(k)) return 'opcija' + k.toUpperCase();
+  if(k === 'posebna') return 'posebna_kategorija';
+  if(k === 'trajanje') return 'zvuk_trajanje';
+  if(k === 'start') return 'zvuk_start';
+  return k;
+}
+const PPTX_IMG_EXT = ['png','jpg','jpeg','gif','webp','bmp'];
+const PPTX_AUD_EXT = ['mp3','wav','m4a','mp4','aac','ogg','oga','wma'];
+function pptxMime(ext){
+  return ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp',
+           mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',mp4:'audio/mp4',aac:'audio/aac',ogg:'audio/ogg',oga:'audio/ogg',wma:'audio/x-ms-wma'})[ext] || 'application/octet-stream';
+}
+async function parsePptx(file){
+  if(typeof JSZip === 'undefined') throw new Error('JSZip nije učitan (provjeri internetsku vezu)');
+  const zip = await JSZip.loadAsync(file);
+  const txt = async p => { const f = zip.file(p); return f ? await f.async('string') : null; };
+  const dom = s => new DOMParser().parseFromString(s, 'application/xml');
+  const pres = dom(await txt('ppt/presentation.xml'));
+  const presRels = pptxRels(await txt('ppt/_rels/presentation.xml.rels'), 'ppt');
+  const slidePaths = Array.from(pres.getElementsByTagName('p:sldId')).map(n=> presRels[n.getAttribute('r:id')] && presRels[n.getAttribute('r:id')].target).filter(Boolean);
+  const rows = [], slideNums = [], files = {}, warnings = [];
+  for(let si = 0; si < slidePaths.length; si++){
+    const sp = slidePaths[si];
+    const slideNo = si + 1;
+    const sdoc = dom(await txt(sp));
+    const slash = sp.lastIndexOf('/');
+    const rels = pptxRels(await txt(sp.slice(0, slash) + '/_rels/' + sp.slice(slash + 1) + '.rels'), sp.slice(0, slash));
+    // naslov
+    const shapes = Array.from(sdoc.getElementsByTagName('p:sp'));
+    let title = '';
+    const tsp = shapes.find(x => ['title','ctrTitle'].includes(pptxPhType(x)));
+    if(tsp) title = pptxParaLines(tsp).filter(Boolean).join(' ');
+    // bilješke
+    let notesLines = [];
+    const nrel = Object.values(rels).find(r => /\/notesSlide$/.test(r.type));
+    if(nrel){
+      const nx = await txt(nrel.target);
+      if(nx){
+        const ndoc = dom(nx);
+        const nsp = Array.from(ndoc.getElementsByTagName('p:sp'));
+        const body = nsp.find(x => pptxPhType(x) === 'body') || nsp.find(x => !['sldNum','sldImg','hdr','dt','ftr'].includes(pptxPhType(x)));
+        if(body) notesLines = pptxParaLines(body);
+      }
+    }
+    const data = {};
+    notesLines.forEach(line=>{
+      line = line.trim();
+      if(!line || line.startsWith('#')) return;
+      const c = line.indexOf(':');
+      if(c < 1) return;
+      data[pptxNoteKey(line.slice(0, c))] = line.slice(c + 1).trim();
+    });
+    if(!data.tip) continue;   // slajd bez "tip:" se preskače (upute, naslovni slajd...)
+    if(!title){ warnings.push(`Slajd ${slideNo}: nema naslova - tekst pitanja mora biti u naslovu slajda (Naslov, ne obični okvir s tekstom).`); continue; }
+    // slika i zvuk
+    let bestImg = null, bestArea = -1, audioRel = null;
+    Array.from(sdoc.getElementsByTagName('p:pic')).forEach(pic=>{
+      const aud = pic.getElementsByTagName('a:audioFile')[0];
+      const vid = pic.getElementsByTagName('a:videoFile')[0];
+      const p14 = pic.getElementsByTagName('p14:media')[0];
+      if(aud || vid || p14){
+        const id = (aud && aud.getAttribute('r:link')) || (p14 && p14.getAttribute('r:embed')) || (vid && vid.getAttribute('r:link'));
+        const r = rels[id];
+        if(r){
+          const ext = r.target.split('.').pop().toLowerCase();
+          if(PPTX_AUD_EXT.includes(ext) && !vid) audioRel = r;
+          else warnings.push(`Slajd ${slideNo}: video (.${ext}) nije podržan - koristi zvuk ili sliku.`);
+        }
+        return;
+      }
+      const blip = pic.getElementsByTagName('a:blip')[0];
+      if(!blip) return;
+      const r = rels[blip.getAttribute('r:embed')];
+      if(!r) return;
+      const ext = r.target.split('.').pop().toLowerCase();
+      if(!PPTX_IMG_EXT.includes(ext)){ warnings.push(`Slajd ${slideNo}: slika formata .${ext} nije podržana (koristi PNG ili JPG).`); return; }
+      const e = pic.getElementsByTagName('a:ext')[0];
+      const area = e ? (parseInt(e.getAttribute('cx')) || 0) * (parseInt(e.getAttribute('cy')) || 0) : 0;
+      if(area > bestArea){ bestArea = area; bestImg = r; }
+    });
+    const row = {
+      pitanje: title || '', tip: data.tip, opcijaA: data.opcijaA || '', opcijaB: data.opcijaB || '', opcijaC: data.opcijaC || '', opcijaD: data.opcijaD || '',
+      tocno: data.tocno || '', jedinica: data.jedinica || '', posebna_kategorija: data.posebna_kategorija || '',
+      natuknica1: data.natuknica1 || '', natuknica2: data.natuknica2 || '', natuknica3: data.natuknica3 || '', natuknica4: data.natuknica4 || '', natuknica5: data.natuknica5 || '',
+      kategorija: data.kategorija || '', slika: '', zvuk: '', plocice: data.plocice || '', zvuk_start: data.zvuk_start || '', zvuk_trajanje: data.zvuk_trajanje || ''
+    };
+    if(data.slika && !bestImg) warnings.push(`Slajd ${slideNo}: u Bilješkama je 'slika:' ali na slajdu nema slike - umetni sliku na slajd.`);
+    const addFile = async (r, kind) => {
+      const ext = r.target.split('.').pop().toLowerCase();
+      const entry = zip.file(r.target);
+      if(!entry) return '';
+      const blob = await entry.async('blob');
+      const name = `slajd${slideNo}_${kind}.${ext}`;
+      files[name.toLowerCase()] = new File([blob], name, { type: pptxMime(ext) });
+      return name;
+    };
+    if(bestImg) row.slika = await addFile(bestImg, 'slika');
+    if(audioRel) row.zvuk = await addFile(audioRel, 'zvuk');
+    rows.push(row); slideNums.push(slideNo);
+  }
+  return { rows, slideNums, files, warnings };
+}
+
+async function handlePptxFile(file){
+  mediaBusy = 'Čitam PowerPoint…'; render();
+  try{
+    const res = await parsePptx(file);
+    const result = parseImportRows(res.rows);
+    mediaFileMap = res.files;
+    parsedQuestions = result.questions;
+    parsedErrors = result.errors.map(e => e.replace(/^Redak (\d+)/, (m, n)=> 'Slajd ' + (res.slideNums[parseInt(n, 10) - 2] || n))).concat(res.warnings);
+    if(!res.rows.length) parsedErrors.push('Nijedan slajd nema redak "tip:" u Bilješkama. Pogledaj predložak_kviz.pptx.');
+  }catch(err){
+    console.error(err);
+    parsedQuestions = []; parsedErrors = ['Ne mogu pročitati PowerPoint: ' + (err && err.message ? err.message : err)];
+  }
+  mediaBusy = null;
+  render();
+}
+
 function handleImportFile(file){
+  if(/\.pptx$/i.test(file.name)){ handlePptxFile(file); return; }
   const reader = new FileReader();
   reader.onload = (e)=>{
     try{
@@ -531,8 +690,8 @@ function render(){
   const importCard = `
     <div class="card">
       <h3>Uvezi pitanja iz predloška</h3>
-      <p class="sub">Popuni <a href="predlozak_pitanja.xlsx" style="color:var(--teal);">predlozak_pitanja.xlsx</a>, spremi, i učitaj ovdje.</p>
-      <input type="file" id="import-file" accept=".xlsx,.xls,.csv">
+      <p class="sub">Popuni <a href="predlozak_pitanja.xlsx" style="color:var(--teal);">predlozak_pitanja.xlsx</a> (Excel) ili <a href="predlozak_kviz.pptx" style="color:var(--teal);">predlozak_kviz.pptx</a> (PowerPoint), spremi, i učitaj ovdje. Iz PowerPointa se slike i zvuk učitavaju sami; kod Excela ih odabereš nakon učitavanja.</p>
+      <input type="file" id="import-file" accept=".xlsx,.xls,.csv,.pptx">
       ${importPreview}
       ${mediaSectionHTML()}
       ${ parsedQuestions.length ? `
