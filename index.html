@@ -321,6 +321,11 @@
     transition: opacity 0.2s ease; z-index: 50; font-family:'Baloo 2',sans-serif;
   }
   .toast.show{ opacity: 1; }
+  .power-banner{ margin:10px 0; padding:10px 12px; border-radius:14px; background:rgba(255,200,60,.12); border:1px solid rgba(255,200,60,.35); font-size:14px; line-height:1.45; }
+  .power-banner div{ margin:2px 0; }
+  .power-opt{ display:block; width:100%; text-align:left; margin-bottom:8px; }
+  .power-opt small{ display:block; color:var(--muted); font-weight:400; margin-top:2px; }
+  .power-opt:disabled{ opacity:.4; }
   .modal-backdrop{
     position: fixed; inset: 0; background: rgba(4,10,24,0.72);
     z-index: 40; display:flex; align-items:flex-end; justify-content:center;
@@ -343,6 +348,7 @@
   <div class="center-note">Učitavanje...</div>
 </div>
 <div id="modal-root"></div>
+<div id="power-root"></div>
 <div class="toast" id="toast"></div>
 
 <script src="qrcode.js"></script>
@@ -396,6 +402,8 @@ const G = {
   hostTrivia: {}, // zajednička baza "nabroji..." pitanja za voditelja (party mod)
   presence: {},   // odvojena evidencija tko je trenutno spojen (id -> true), NE dio players zapisa
   media: {},      // predmemorija slika i zvuka: { id: { kind, url } }
+  powerUse: {},  // moći iskorištene na TRENUTNOM pitanju: { pid:{key,target,tries} }
+  powers: {},    // iskorištene moći po igraču: { pid:{key:qIndex} }
   playerClues: {} // za natuknice: { pid: { cluesOpen, startedAt } } za TRENUTNO pitanje - svaki igrač sam za sebe
 };
 let currentQRefs = null; // { answersRef, roundRef } - da ih možemo odspojiti pri promjeni pitanja
@@ -554,7 +562,7 @@ function questionBadgeOnlyHTML(q){
   return `<div class="type-badge ${cls}">${label}</div>`;
 }
 
-function questionTypeBadgeHTML(q){ return questionBadgeOnlyHTML(q) + questionMediaHTML(q, false); }
+function questionTypeBadgeHTML(q){ return questionBadgeOnlyHTML(q) + powerBannerHTML() + questionMediaHTML(q, false); }
 
 function timerPillHTML(){
   const cfg = getTimerConfig();
@@ -978,17 +986,21 @@ function attachQuestionListeners(qIndex){
     currentQRefs.answersRef.off();
     currentQRefs.roundRef.off();
     currentQRefs.cluesRef.off();
+    currentQRefs.powerRef.off();
   }
   G.answers = {};
   G.round = {};
   G.playerClues = {};
+  G.powerUse = {};
   const answersRef = db.ref('answers/' + qIndex);
   const roundRef = db.ref('round/' + qIndex);
   const cluesRef = db.ref('playerClues/' + qIndex);
   answersRef.on('value', snap => { G.answers = snap.val() || {}; render(); });
   roundRef.on('value', snap => { G.round = snap.val() || {}; render(); });
   cluesRef.on('value', snap => { G.playerClues = snap.val() || {}; render(); });
-  currentQRefs = { answersRef, roundRef, cluesRef };
+  const powerRef = db.ref('powerUse/' + qIndex);
+  powerRef.on('value', snap => { G.powerUse = snap.val() || {}; render(); });
+  currentQRefs = { answersRef, roundRef, cluesRef, powerRef };
 }
 
 const LOBBY_TIMEOUT_MS = 5 * 60 * 1000; // 5 min - toliko igrač smije čekati u lobiju prije brisanja
@@ -1061,8 +1073,24 @@ async function scoreQuestion(qIndex){
   const players = playersSnap.val() || {};
   if(G.state.hostId) delete players[G.state.hostId]; // voditelj se ne broji kao igrač
   const answersSnap = await db.ref('answers/' + qIndex).once('value');
-  const answers = answersSnap.val() || {};
+  let answers = answersSnap.val() || {};
   const round = {};
+  const puSnap = await db.ref('powerUse/' + qIndex).once('value');
+  const pu = puSnap.val() || {};
+  const puList = Object.keys(pu).map(pid => ({ pid, ...pu[pid] }));
+  const hasStop = puList.some(p => p.key === 'stop');
+  const blocked = new Set();
+  puList.forEach(p => {
+    if(p.key === 'odoh') blocked.add(p.pid);
+    if(p.key === 'badluck' && p.target) blocked.add(p.target);
+    if(p.key === 'party') blocked.add(p.pid);
+  });
+  const origAnswers = { ...answers };
+  blocked.forEach(pid => { delete answers[pid]; });
+  puList.filter(p => p.key === 'party' && p.target && origAnswers[p.target] && !blocked.has(p.target)).forEach(p => {
+    answers[p.pid] = { ...origAnswers[p.target], copiedFrom: p.target };
+  });
+  if(hasStop) answers = {};
 
   if(q.type === 'mc'){
     Object.keys(players).forEach(pid=>{
@@ -1099,6 +1127,11 @@ async function scoreQuestion(qIndex){
     });
   }
 
+  if(hasStop){ Object.keys(players).forEach(pid=>{ round[pid] = 0; }); }
+  else {
+    puList.filter(p => p.key === 'odoh' && players[p.pid]).forEach(p => { round[p.pid] = ODOH_POINTS; });
+    await db.ref('answers/' + qIndex).set(answers);
+  }
   await db.ref('round/' + qIndex).set(round);
   const scoresSnap = await db.ref('scores').once('value');
   const scores = scoresSnap.val() || {};
@@ -1260,6 +1293,103 @@ async function resetGame(){
   await db.ref('round').set(null);
   await db.ref('presence').set(null);
   await db.ref('playerClues').set(null);
+  await db.ref('powers').set(null);
+  await db.ref('powerUse').set(null);
+}
+
+
+/* ---------- Posebne moći ---------- */
+const ODOH_POINTS = 2;
+const POWERS = [
+  { key:'lakse',   icon:'🤝', title:'Jel se možemo dogovorit nekako', desc:'Lakše pitanje za moju ekipu.', verbal:true },
+  { key:'trojni',  icon:'2️⃣', title:'Trojni dvojček', desc:'Biram dva protivnika koji se bore za bodove.', verbal:true },
+  { key:'help',    icon:'❓', title:'Pls help', desc:'Pitam Eugena za hint.', verbal:true },
+  { key:'badluck', icon:'😈', title:'Bad luck champ', desc:'Oduzimam pravo na odgovor jednom protivniku.', target:true, needsOpen:true },
+  { key:'party',   icon:'🎈', title:'Party mode activated', desc:'Prepisujem odgovor od protivnika po izboru.', target:true, needsOpen:true },
+  { key:'dvaput',  icon:'✌️', title:'Fata je Fata, al\' dvaput je dvaput', desc:'Dva pokušaja za točno rješenje.', needsOpen:true },
+  { key:'odoh',    icon:'🩴', title:'Odoh ja', desc:'Preskačem pitanje, dobivam ' + ODOH_POINTS + ' boda.', needsOpen:true },
+  { key:'stop',    icon:'🚫', title:'Stop, policija', desc:'Zabrana odgovaranja za sve, preskače se pitanje.' }
+];
+function powerDef(key){ return POWERS.find(p => p.key === key); }
+function pName(pid){ return escHtml((G.players[pid] && G.players[pid].name) || 'Igrač'); }
+function myUnusedPowers(){ const used = (ME && G.powers[ME.id]) || {}; return POWERS.filter(p => used[p.key] === undefined); }
+
+function powerBannerHTML(){
+  const rows = Object.keys(G.powerUse || {}).map(pid => {
+    const u = G.powerUse[pid]; const d = powerDef(u.key); if(!d) return '';
+    let extra = '';
+    if(u.key === 'badluck' && u.target) extra = ' → ' + pName(u.target) + ' ne smije odgovarati';
+    else if(u.key === 'party' && u.target) extra = ' → prepisuje od ' + pName(u.target);
+    else if(u.key === 'odoh') extra = ' → preskače pitanje (+' + ODOH_POINTS + ')';
+    else if(u.key === 'stop') extra = ' → nitko ne odgovara, pitanje se preskače';
+    else if(u.key === 'dvaput') extra = ' → ima dva pokušaja';
+    else if(d.verbal) extra = ' \u2014 ' + d.desc;
+    return `<div>${d.icon} <strong>${pName(pid)}</strong>: ${escHtml(d.title)}${extra}</div>`;
+  }).join('');
+  return rows ? `<div class="power-banner">⚡ ${rows}</div>` : '';
+}
+
+// Vraća objekt ako je igrač na ovom pitanju blokiran od odgovaranja
+function powerBlockFor(pid){
+  const list = Object.keys(G.powerUse || {}).map(k => ({ by:k, ...G.powerUse[k] }));
+  const stop = list.find(p => p.key === 'stop');
+  if(stop) return { icon:'🚫', title:'Stop, policija!', sub: (stop.by === pid ? 'Ti si' : pName(stop.by) + ' je') + ' zabranio/la odgovaranje svima. Pitanje se preskače.' };
+  const mine = list.find(p => p.by === pid);
+  if(mine && mine.key === 'odoh') return { icon:'🩴', title:'Odoh ja!', sub:'Preskačeš pitanje i dobivaš ' + ODOH_POINTS + ' boda.' };
+  if(mine && mine.key === 'party') return { icon:'🎈', title:'Party mode!', sub: mine.target ? 'Prepisuješ odgovor od: ' + pName(mine.target) + '.' : 'Prepisuješ odgovor.' };
+  const bl = list.find(p => p.key === 'badluck' && p.target === pid);
+  if(bl) return { icon:'😈', title:'Bad luck!', sub: pName(bl.by) + ' ti je oduzeo/la pravo na odgovor za ovo pitanje.' };
+  return null;
+}
+
+function powerButtonHTML(q, answered){
+  if(!ME || ME.role !== 'player' || G.state.phase !== 'question' || !q || q.type === 'break') return '';
+  if(G.powerUse[ME.id]) return '';
+  const left = myUnusedPowers().length;
+  if(!left) return '';
+  return `<button class="ghost small" id="btn-powers" style="width:auto; margin:6px 0;">⚡ Moći (${left})</button>`;
+}
+
+function closePowerModal(){ const r = document.getElementById('power-root'); if(r) r.innerHTML = ''; }
+function openPowerModal(){
+  const root = document.getElementById('power-root');
+  const q = activeQuiz().questions[G.state.qIndex];
+  const answered = G.answers[ME.id] !== undefined;
+  const opts = myUnusedPowers().map(p => {
+    const dis = (p.needsOpen && answered) ? 'disabled' : '';
+    return `<button class="mc-btn power-opt" data-key="${p.key}" ${dis}>${p.icon} <strong>${escHtml(p.title)}</strong><small>${escHtml(p.desc)}${dis ? ' (već si odgovorio/la)' : ''}</small></button>`;
+  }).join('');
+  root.innerHTML = `<div class="modal-backdrop" id="power-backdrop"><div class="modal-sheet">
+    <div class="row" style="margin-bottom:10px;"><h3 style="margin:0;">⚡ Posebne moći</h3>
+    <button class="ghost small" id="btn-close-power" style="width:auto; padding:6px 14px;">Zatvori</button></div>
+    <p class="sub" style="margin:0 0 10px;">Svaku moć možeš iskoristiti jednom u igri, jednu po pitanju.</p>
+    <div id="power-body">${opts}</div></div></div>`;
+  document.getElementById('btn-close-power').addEventListener('click', closePowerModal);
+  document.getElementById('power-backdrop').addEventListener('click', e => { if(e.target.id === 'power-backdrop') closePowerModal(); });
+  root.querySelectorAll('.power-opt').forEach(b => b.addEventListener('click', () => {
+    const def = powerDef(b.dataset.key);
+    if(def.target) return pickPowerTarget(def);
+    usePower(def, null);
+  }));
+}
+function pickPowerTarget(def){
+  const others = Object.keys(activePlayers(G.players)).filter(pid => pid !== ME.id && pid !== G.state.hostId);
+  const body = document.getElementById('power-body');
+  body.innerHTML = `<p class="sub" style="margin:0 0 10px;">${def.icon} ${escHtml(def.title)} \u2014 na koga?</p>` +
+    (others.map(pid => `<button class="mc-btn power-target" data-pid="${pid}">${pName(pid)}</button>`).join('') || '<div class="center-note">Nema drugih igrača.</div>');
+  body.querySelectorAll('.power-target').forEach(b => b.addEventListener('click', () => usePower(def, b.dataset.pid)));
+}
+async function usePower(def, target){
+  const qi = G.state.qIndex;
+  if(G.powerUse[ME.id] || (G.powers[ME.id] || {})[def.key] !== undefined){ closePowerModal(); return; }
+  const rec = { key: def.key, ts: firebase.database.ServerValue.TIMESTAMP };
+  if(target) rec.target = target;
+  const upd = {};
+  upd['powerUse/' + qi + '/' + ME.id] = rec;
+  upd['powers/' + ME.id + '/' + def.key] = qi;
+  closePowerModal();
+  await db.ref().update(upd);
+  toast(def.icon + ' ' + def.title);
 }
 
 let scoreboardOpen = false;
@@ -1342,7 +1472,7 @@ function render(){
   const myAnswered = (ME && G.answers[ME.id] !== undefined);
   const myClueCount = (ME && G.playerClues && G.playerClues[ME.id] && G.playerClues[ME.id].cluesOpen) || 0;
   const timeUpNow = !!(getTimerConfig() && getRemainingSeconds() <= 0);
-  const currentKey = (ME ? ME.id + ':' + ME.role : 'none') + ':' + G.state.phase + ':' + G.state.qIndex + ':' + myClueCount + ':' + myAnswered + ':' + timeUpNow + ':' + !!G.state.hostQRevealed;
+  const currentKey = (ME ? ME.id + ':' + ME.role : 'none') + ':' + G.state.phase + ':' + G.state.qIndex + ':' + myClueCount + ':' + myAnswered + ':' + timeUpNow + ':' + !!G.state.hostQRevealed + ':' + Object.keys(G.powerUse||{}).map(k=>k+(G.powerUse[k].key||'')+(G.powerUse[k].tries||0)).join(',');
   if(typingInInput && currentKey === lastRenderKey){
     return; // ništa relevantno za ovaj ekran se nije promijenilo - ne diraj input dok korisnik piše
   }
@@ -2004,8 +2134,23 @@ function playerScreenHTML(state, players, scores){
       return breakScreenHTML(q, players, scores, { meId: ME.id, qIndex: state.qIndex });
     }
     const myScore = scores[ME.id] || 0;
-    const scoreLine = `<div class="row" style="margin-bottom:4px;"><div class="eyebrow" style="margin-bottom:0;">Pitanje ${state.qIndex+1} / ${activeQuiz().questions.length}</div><div class="score-pill">🏆 ${myScore}</div></div>${q.type !== 'clues' ? timerPillHTML() : ''}`;
+    const scoreLine = `<div class="row" style="margin-bottom:4px;"><div class="eyebrow" style="margin-bottom:0;">Pitanje ${state.qIndex+1} / ${activeQuiz().questions.length}</div><div class="score-pill">🏆 ${myScore}</div></div>${q.type !== 'clues' ? timerPillHTML() : ''}${powerButtonHTML(q, G.answers[ME.id] !== undefined)}`;
     const already = G.answers[ME.id];
+    const block = powerBlockFor(ME.id);
+    if(block){
+      return `
+        <div style="padding-top:20px;">
+          ${scoreLine}
+          <div style="text-align:center; padding-top:20px;">
+            <div class="big-emoji pop-in">${block.icon}</div>
+            <h1 class="title-hero">${block.title}</h1>
+            <p class="sub">${block.sub}</p>
+          </div>
+          ${powerBannerHTML()}
+          ${powerButtonHTML(q, false)}
+        </div>
+      `;
+    }
     const timeUp = q.type !== 'clues' && getTimerConfig() && getRemainingSeconds() <= 0;
     if(already !== undefined){
       const timedOut = !!already.timedOut;
@@ -2146,11 +2291,26 @@ function playerScreenHTML(state, players, scores){
 }
 
 function bindPlayer(state){
+  document.getElementById('btn-powers')?.addEventListener('click', openPowerModal);
+  const mySecond = () => { const u = G.powerUse[ME.id]; return u && u.key === 'dvaput' && !u.tries; };
+  const q0 = activeQuiz().questions[state.qIndex];
+  function secondChance(val){
+    if(!q0 || !mySecond()) return false;
+    let ok;
+    if(q0.type === 'mc') ok = val === q0.correct;
+    else if(q0.type === 'num') ok = Number(val) === Number(q0.correct);
+    else ok = normalizeText(val) === normalizeText(q0.correct);
+    if(ok) return false;
+    db.ref('powerUse/' + state.qIndex + '/' + ME.id + '/tries').set(1);
+    toast('Netočno — imaš još jedan pokušaj!');
+    return true;
+  }
   document.querySelectorAll('.mc-btn').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       document.querySelectorAll('.mc-btn').forEach(b=>b.disabled=true);
       btn.classList.add('selected');
       const i = parseInt(btn.dataset.i, 10);
+      if(secondChance(i)) return;
       db.ref('answers/' + state.qIndex + '/' + ME.id).set({ value: i, ts: firebase.database.ServerValue.TIMESTAMP });
     });
   });
@@ -2159,6 +2319,7 @@ function bindPlayer(state){
     const input = document.getElementById('num-input');
     const val = parseFloat(input.value);
     if(isNaN(val)) { input.focus(); return; }
+    if(secondChance(val)) return;
     numBtn.disabled = true;
     db.ref('answers/' + state.qIndex + '/' + ME.id).set({ value: val, ts: firebase.database.ServerValue.TIMESTAMP });
   });
@@ -2167,6 +2328,7 @@ function bindPlayer(state){
     const input = document.getElementById('text-input');
     const val = input.value.trim();
     if(!val) { input.focus(); return; }
+    if(secondChance(val)) return;
     textBtn.disabled = true;
     const payload = { value: val, ts: firebase.database.ServerValue.TIMESTAMP };
     if(activeQuiz().questions[state.qIndex].type === 'clues'){
@@ -2309,6 +2471,7 @@ function init(){
   db.ref('hostTrivia').on('value', snap => { G.hostTrivia = snap.val() || {}; render(); });
   db.ref('presence').on('value', snap => { G.presence = snap.val() || {}; loadedParts.presence = true; tryRestoreSession(); render(); });
   db.ref('players').on('value', snap => { G.players = snap.val() || {}; loadedParts.players = true; tryRestoreSession(); render(); });
+  db.ref('powers').on('value', snap => { G.powers = snap.val() || {}; render(); });
   db.ref('scores').on('value', snap => { G.scores = snap.val() || {}; render(); });
   db.ref('state').on('value', snap => {
     const raw = snap.val() || {};
