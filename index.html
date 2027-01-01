@@ -343,6 +343,7 @@
 <script src="qrcode.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
 <script src="config.js"></script>
 <script>
 firebase.initializeApp(firebaseConfig);
@@ -569,6 +570,184 @@ function saveSession(){
   }catch(e){}
 }
 function clearSession(){ try{ localStorage.removeItem(SESSION_KEY); }catch(e){} }
+/* ========== Google račun (neobavezno) i statistika ========== */
+function escHtml(t){ return String(t==null?'':t).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+const AUTH_OK = (typeof firebase.auth === 'function');
+let AUTH_USER = null;        // { uid, name } kad je netko prijavljen
+let authError = '';
+let statsView = false;       // prikazuje li se ekran sa statistikom (samo s naslovnice)
+let statsData = null;        // cijeli čvor stats/ (učitava se po potrebi)
+let statsFilter = 'year';    // 'year' | 'all'
+let statsSavedKey = null;    // ključ igre čiji je rezultat spremljen (za poruku na kraju igre)
+let statsWritingKey = null;
+const TYPE_LABELS = { mc:'ABCD', open:'Klasična pitanja', num:'Procjena broja (najbliži)', clues:'Natuknice' };
+
+if(AUTH_OK){
+  firebase.auth().onAuthStateChanged(u=>{
+    AUTH_USER = u ? { uid: u.uid, name: (u.displayName || '').trim() } : null;
+    if(!u){ statsData = null; }
+    if(!ME) render();
+  });
+}
+function authMessage(e){
+  const c = (e && e.code) || '';
+  if(c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return '';
+  if(c === 'auth/unauthorized-domain') return 'Ova adresa nije dodana u Firebase (Authentication → Settings → Authorized domains).';
+  if(c === 'auth/operation-not-allowed') return 'Prijava Googleom nije uključena u Firebase konzoli.';
+  if(c === 'auth/popup-blocked') return 'Preglednik je blokirao prozor za prijavu. Dopusti skočne prozore pa pokušaj ponovno.';
+  return 'Prijava nije uspjela' + (c ? ' (' + c + ')' : '') + '.';
+}
+async function signInGoogle(){
+  authError = '';
+  try{ await firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+  catch(e){ authError = authMessage(e); }
+  render();
+}
+function signOutGoogle(){
+  statsView = false; statsData = null;
+  firebase.auth().signOut().catch(()=>{});
+}
+function firstName(n){ return String(n||'').trim().split(/\s+/)[0].slice(0,16); }
+
+function accountBoxHTML(){
+  if(!AUTH_OK) return '';
+  if(AUTH_USER){
+    return `<div class="card" style="margin-top:12px; text-align:left;">
+      <div style="font-size:14px;">✅ Prijavljen/a: <strong>${escHtml(AUTH_USER.name || 'Google račun')}</strong></div>
+      <div style="color:var(--muted); font-size:12px; margin-top:4px;">Tvoji rezultati se spremaju u statistiku.</div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button class="ghost" id="btn-stats">📊 Moja statistika</button>
+        <button class="ghost" id="btn-signout">Odjava</button>
+      </div></div>`;
+  }
+  return `<button class="ghost" id="btn-signin" style="margin-top:12px;">🔑 Prijavi se Googleom (neobavezno)</button>
+    <div style="text-align:center; color:var(--muted); font-size:12px; margin-top:6px;">Bez prijave igraš kao gost; prijava služi samo za statistiku kroz vrijeme.</div>
+    ${authError ? `<div style="text-align:center; color:#ff9a9a; font-size:13px; margin-top:8px;">${escHtml(authError)}</div>` : ''}`;
+}
+
+// Igrač (prijavljen pri ulasku) zapisuje SVOJ rezultat kad igra završi.
+async function recordMyStats(){
+  try{
+    if(!AUTH_USER || !ME || ME.role !== 'player' || G.state.phase !== 'end') return;
+    const mine = G.players[ME.id];
+    if(!mine || !mine.uid || mine.uid !== AUTH_USER.uid) return;
+    const quiz = activeQuiz();
+    if(!quiz || !quiz.questions || !quiz.questions.length) return;
+    const key = (G.state.quizId || 'kviz') + '_' + (mine.joined || 0);
+    if(statsSavedKey === key || statsWritingKey === key) return;
+    statsWritingKey = key;
+    const [roundSnap, scoresSnap] = await Promise.all([db.ref('round').once('value'), db.ref('scores').once('value')]);
+    const round = roundSnap.val() || {};
+    const scores = scoresSnap.val() || {};
+    const others = Object.keys(gamePlayers());
+    const myScore = scores[ME.id] || 0;
+    const byType = {};
+    quiz.questions.forEach((q, qi)=>{
+      if(!q || !byType || !TYPE_LABELS[q.type]) return;        // pauze se ne broje
+      const r = round[qi];
+      if(!r || r[ME.id] === undefined) return;                  // nije bio u igri ili pitanje nije ocijenjeno
+      const pts = r[ME.id];
+      let ok;
+      if(q.type === 'num'){ const max = Math.max.apply(null, Object.keys(r).map(k=>r[k])); ok = pts > 0 && pts === max; }
+      else ok = pts > 0;
+      const b = byType[q.type] || (byType[q.type] = { n:0, ok:0 });
+      b.n++; if(ok) b.ok++;
+    });
+    const rank = 1 + others.filter(pid => pid !== ME.id && (scores[pid]||0) > myScore).length;
+    const playersN = Math.max(others.length, 1);
+    const game = { ts: Date.now(), quiz: quiz.title || '', players: playersN, score: myScore, rank, win: (rank === 1 && playersN >= 2), byType };
+    await db.ref('stats/' + AUTH_USER.uid + '/games/' + key).set(game);
+    await db.ref('stats/' + AUTH_USER.uid + '/profile').set({ name: ME.name || AUTH_USER.name || 'Igrač', updated: Date.now() });
+    statsSavedKey = key;
+    statsData = null; // osvježi kad se sljedeći put otvori statistika
+    toast('📊 Rezultat spremljen u statistiku');
+    render();
+  }catch(e){
+    statsWritingKey = null;
+    console.warn('Statistika nije spremljena:', e);
+  }
+}
+
+async function loadStats(){
+  try{
+    const snap = await db.ref('stats').once('value');
+    statsData = snap.val() || {};
+  }catch(e){
+    statsData = { __error: true };
+  }
+  render();
+}
+function statsGames(uid){
+  const g = (statsData && statsData[uid] && statsData[uid].games) || {};
+  const yr = new Date().getFullYear();
+  return Object.keys(g).map(k=>g[k]).filter(x => statsFilter === 'all' || new Date(x.ts).getFullYear() === yr);
+}
+function summarizeGames(list){
+  const out = { n: list.length, wins: 0, sum: 0, best: 0, byType: {} };
+  list.forEach(g=>{
+    if(g.win) out.wins++;
+    out.sum += g.score || 0;
+    if((g.score||0) > out.best) out.best = g.score || 0;
+    Object.keys(g.byType || {}).forEach(t=>{
+      const b = out.byType[t] || (out.byType[t] = { n:0, ok:0 });
+      b.n += g.byType[t].n || 0; b.ok += g.byType[t].ok || 0;
+    });
+  });
+  out.avg = out.n ? Math.round((out.sum / out.n) * 10) / 10 : 0;
+  return out;
+}
+function fmtDate(ts){
+  const d = new Date(ts);
+  return d.getDate() + '.' + (d.getMonth()+1) + '.' + d.getFullYear() + '.';
+}
+function statsScreenHTML(){
+  const back = '<button class="ghost" id="btn-stats-back" style="width:auto; padding:8px 16px;">← Natrag</button>';
+  if(!AUTH_USER){
+    return `<div style="padding-top:12px;">${back}<div class="card" style="margin-top:14px;"><p class="sub" style="margin:0;">Za statistiku se prijavi Google računom na naslovnici.</p></div></div>`;
+  }
+  if(statsData === null){ loadStats(); return `<div style="padding-top:12px;">${back}<div class="center-note" style="padding-top:40px;">Učitavam statistiku...</div></div>`; }
+  if(statsData.__error){
+    return `<div style="padding-top:12px;">${back}<div class="card" style="margin-top:14px;"><p class="sub" style="margin:0;">Statistika se ne može učitati. Provjeri pravila baze (Firebase → Realtime Database → Rules).</p></div></div>`;
+  }
+  const me = summarizeGames(statsGames(AUTH_USER.uid));
+  const pct = b => b.n ? Math.round(100 * b.ok / b.n) : 0;
+  const tile = (label, val) => `<div style="flex:1; min-width:120px; background:var(--surface-2); border-radius:14px; padding:12px; text-align:center;"><div style="font-size:26px; font-weight:800;">${val}</div><div style="color:var(--muted); font-size:12px; margin-top:2px;">${label}</div></div>`;
+  const typeRows = Object.keys(TYPE_LABELS).filter(t=>me.byType[t] && me.byType[t].n).map(t=>{
+    const b = me.byType[t];
+    return `<div class="player-chip"><div class="name-row"><div>${TYPE_LABELS[t]}</div></div><div style="color:var(--muted); font-size:14px;"><strong style="color:var(--text);">${pct(b)}%</strong> (${b.ok}/${b.n})</div></div>`;
+  }).join('') || '<div class="center-note" style="padding:8px;">Još nema podataka.</div>';
+
+  const allUids = Object.keys(statsData);
+  const board = allUids.map(uid=>{
+    const sm = summarizeGames(statsGames(uid));
+    const name = (statsData[uid].profile && statsData[uid].profile.name) || 'Igrač';
+    return { uid, name, sm };
+  }).filter(r=>r.sm.n > 0).sort((a,b)=> b.sm.wins - a.sm.wins || b.sm.avg - a.sm.avg);
+  const boardRows = board.map((r,i)=>`<div class="player-chip ${r.uid===AUTH_USER.uid?'me':''}"><div class="name-row"><div class="avatar">${i+1}</div><div>${escHtml(r.name)}</div></div><div style="color:var(--muted); font-size:13px; text-align:right;">🏆 ${r.sm.wins} · ⌀ ${r.sm.avg} · ${r.sm.n} ig.</div></div>`).join('') || '<div class="center-note" style="padding:8px;">Još nema odigranih igara.</div>';
+
+  const recent = Object.keys((statsData[AUTH_USER.uid] && statsData[AUTH_USER.uid].games) || {}).map(k=>statsData[AUTH_USER.uid].games[k]).sort((a,b)=>b.ts-a.ts).slice(0,5).map(g=>
+    `<div class="player-chip"><div class="name-row"><div>${fmtDate(g.ts)} <span style="color:var(--muted);">${escHtml(g.quiz || '')}</span></div></div><div style="color:var(--muted); font-size:13px;">${g.rank}/${g.players} · ${g.score} b.</div></div>`).join('') || '<div class="center-note" style="padding:8px;">Još nema odigranih igara.</div>';
+
+  const fbtn = (f, label) => `<button class="${statsFilter===f?'primary':'ghost'}" data-sfilter="${f}" style="width:auto; padding:8px 16px;">${label}</button>`;
+  return `
+    <div style="padding-top:12px; text-align:left;">
+      ${back}
+      <h1 class="title-hero" style="text-align:center; margin-top:10px;">📊 Statistika</h1>
+      <div style="display:flex; gap:8px; justify-content:center; margin-bottom:14px;">${fbtn('year','Ova godina')}${fbtn('all','Sve vrijeme')}</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+        ${tile('odigrano', me.n)}${tile('pobjede', me.wins)}${tile('prosjek bodova', me.avg)}${tile('najbolji rezultat', me.best)}
+      </div>
+      <div class="card"><div style="font-weight:600; font-size:14px; color:var(--muted); margin-bottom:8px;">Točnost po vrsti pitanja</div>${typeRows}</div>
+      <div class="card"><div style="font-weight:600; font-size:14px; color:var(--muted); margin-bottom:8px;">Ljestvica (pobjede, prosjek)</div>${boardRows}</div>
+      <div class="card"><div style="font-weight:600; font-size:14px; color:var(--muted); margin-bottom:8px;">Zadnjih 5 igara</div>${recent}</div>
+    </div>`;
+}
+function bindStats(){
+  document.getElementById('btn-stats-back')?.addEventListener('click', ()=>{ statsView = false; render(); });
+  document.getElementById('btn-signin')?.addEventListener('click', signInGoogle);
+  document.querySelectorAll('[data-sfilter]').forEach(b=>b.addEventListener('click', ()=>{ statsFilter = b.dataset.sfilter; render(); }));
+}
+
 /* --- QR kod za pridruživanje i instalacija kao aplikacija --- */
 function joinUrl(){
   return location.href.split('#')[0].split('?')[0].replace(/index\.html$/, '');
@@ -669,7 +848,9 @@ let presenceRegisteredFor = null;
 function ensurePlayerInList(){
   if(!ME || ME.role !== 'player' || ME.id === G.state.hostId) return;
   if(!G.players[ME.id]){
-    db.ref('players/' + ME.id).set({ name: ME.name, joined: firebase.database.ServerValue.TIMESTAMP });
+    const rec = { name: ME.name, joined: firebase.database.ServerValue.TIMESTAMP };
+    if(AUTH_USER) rec.uid = AUTH_USER.uid;
+    db.ref('players/' + ME.id).set(rec);
   } else {
     wasInGame = true;
   }
@@ -1019,6 +1200,13 @@ function render(){
     return;
   }
 
+  if(!ME && statsView){
+    app.style.maxWidth = window.innerWidth >= 700 ? '620px' : '460px';
+    app.innerHTML = statsScreenHTML();
+    bindStats();
+    return;
+  }
+
   if(!ME){
     app.style.maxWidth = '460px';
     app.innerHTML = joinScreenHTML();
@@ -1053,6 +1241,7 @@ function render(){
     return;
   }
   ensurePlayerInList();
+  if(G.state.phase === 'end') recordMyStats();
 
   const isHost = G.state.hostId === ME.id;
 
@@ -1144,8 +1333,9 @@ function joinScreenHTML(){
       </button>
       <div class="card" id="name-form" style="display:${joinStep==='name-entry'?'block':'none'};">
         <div style="margin-bottom:12px; font-weight:600; font-size:14px; color:var(--muted);">Kako se zoveš?</div>
-        <input type="text" id="name-input" placeholder="npr. Eugen" maxlength="16" autocomplete="off" value="${joinNameDraft}">
+        <input type="text" id="name-input" placeholder="npr. Eugen" maxlength="16" autocomplete="off" value="${escHtml(joinNameDraft)}">
       </div>
+      ${accountBoxHTML()}
       ${installBoxHTML()}
       <div style="text-align:center; margin-top:22px;">
         <a href="admin.html" target="_blank" rel="noopener" style="color:var(--muted); font-size:12px; text-decoration:none;">⚙️ Upravljanje pitanjima (admin)</a>
@@ -1160,7 +1350,11 @@ function joinScreenHTML(){
 let joinNameDraft = '';
 
 function bindJoin(){
+  document.getElementById('btn-signin')?.addEventListener('click', signInGoogle);
+  document.getElementById('btn-signout')?.addEventListener('click', signOutGoogle);
+  document.getElementById('btn-stats')?.addEventListener('click', ()=>{ statsView = true; render(); });
   document.getElementById('btn-role-player').addEventListener('click', ()=>{
+    if(AUTH_USER && !joinNameDraft) joinNameDraft = firstName(AUTH_USER.name);
     joinStep = 'name-entry';
     render();
     const input = document.getElementById('name-input');
@@ -1781,6 +1975,7 @@ function playerScreenHTML(state, players, scores){
         <h1 class="title-hero">${myRank===1 ? 'Ti si pobjednik!' : `Završio/la si ${myRank}. mjesto`}</h1>
         <div class="card" style="text-align:left;">${scoreboardHTML(players, scores, ME.id)}</div>
         <p class="sub">Nazdravlje, ekipo! 🥂</p>
+        ${statsSavedKey ? '<p class="sub" style="font-size:13px;">📊 Rezultat je spremljen u tvoju statistiku.</p>' : ''}
       </div>
     `;
   }
