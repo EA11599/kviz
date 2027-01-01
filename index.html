@@ -292,6 +292,11 @@
     font-family:'Baloo 2',sans-serif; margin: 8px 0;
   }
   .type-badge.badge-special{ color: var(--pink); border-color: var(--pink); }
+  .qmedia{ text-align:center; margin:12px 0; }
+  .qmedia-inner{ position:relative; display:inline-block; max-width:100%; border-radius:14px; overflow:hidden; line-height:0; box-shadow:0 6px 22px rgba(0,0,0,.4); }
+  .qmedia-inner img{ display:block; max-width:100%; max-height:44vh; }
+  .wide-mode .qmedia-inner img, .stage .qmedia-inner img{ max-height:52vh; }
+  .qmedia .tile{ position:absolute; background:#C8201A; border:1px solid #7A1410; box-sizing:border-box; color:#fff; font-weight:800; font-size:clamp(16px,5vw,34px); display:flex; align-items:center; justify-content:center; line-height:1; }
   .stage .type-badge{ font-size: 15px; padding: 7px 16px; }
   .timer-banner{
     display:flex; align-items:center; justify-content:center; gap:8px;
@@ -390,6 +395,7 @@ const G = {
   quizzes: {},   // svi kvizovi iz baze: { quizId: { title, questions:[...] } }
   hostTrivia: {}, // zajednička baza "nabroji..." pitanja za voditelja (party mod)
   presence: {},   // odvojena evidencija tko je trenutno spojen (id -> true), NE dio players zapisa
+  media: {},      // predmemorija slika i zvuka: { id: { kind, url } }
   playerClues: {} // za natuknice: { pid: { cluesOpen, startedAt } } za TRENUTNO pitanje - svaki igrač sam za sebe
 };
 let currentQRefs = null; // { answersRef, roundRef } - da ih možemo odspojiti pri promjeni pitanja
@@ -437,7 +443,104 @@ function openNextClueForMe(qIndex, current){
   const next = Math.min((current.cluesOpen||1) + 1, 5);
   db.ref('playerClues/' + qIndex + '/' + ME.id).set({ cluesOpen: next, startedAt: firebase.database.ServerValue.TIMESTAMP });
 }
-function questionTypeBadgeHTML(q){
+/* ---------- Slike i zvuk uz pitanja ---------- */
+const mediaPending = {};
+function getMedia(id){
+  if(!id) return null;
+  if(G.media[id]) return G.media[id];
+  if(!mediaPending[id]){
+    mediaPending[id] = true;
+    db.ref('media/' + id).once('value').then(async snap=>{
+      const v = snap.val();
+      if(v && v.data){
+        try{
+          const blob = await (await fetch(v.data)).blob();
+          G.media[id] = { kind: v.kind, url: URL.createObjectURL(blob) };
+        }catch(e){ G.media[id] = { kind: v.kind, url: v.data }; }
+      } else {
+        G.media[id] = { kind: 'missing', url: '' };
+      }
+      render();
+    }).catch(()=>{ delete mediaPending[id]; });
+  }
+  return null;
+}
+function wantsAudio(){ return !!(ME && (ME.role === 'display' || G.state.hostId === ME.id)); }
+function preloadMedia(){
+  if(!ME) return;
+  const ph = G.state.phase;
+  if(ph !== 'question' && ph !== 'reveal') return;
+  const qs = activeQuiz().questions || [];
+  [G.state.qIndex, G.state.qIndex + 1].forEach(i=>{
+    const q = qs[i];
+    if(q && q.media){
+      if(q.media.image) getMedia(q.media.image);
+      if(q.media.audio && wantsAudio()) getMedia(q.media.audio);
+    }
+  });
+}
+let audioEl = null, audioKey = null;
+function stopAudio(){
+  if(audioEl){ try{ audioEl.pause(); }catch(e){} }
+  audioEl = null; audioKey = null;
+}
+function toggleAudio(){
+  const q = (activeQuiz().questions || [])[G.state.qIndex];
+  if(!q || !q.media || !q.media.audio) return;
+  const d = getMedia(q.media.audio);
+  if(!d || !d.url) return;
+  if(!audioEl) audioEl = new Audio(d.url);
+  if(!audioEl.paused){ audioEl.pause(); return; }
+  audioEl.play().catch(()=>{});
+}
+function syncAudio(){
+  const q = (activeQuiz().questions || [])[G.state.qIndex];
+  const ph = G.state.phase;
+  const ok = !!(ME && q && q.media && q.media.audio && (ph === 'question' || ph === 'reveal') && wantsAudio());
+  if(!ok){ if(audioEl || audioKey) stopAudio(); return; }
+  const key = G.state.quizId + ':' + G.state.qIndex;
+  if(audioKey === key) return;
+  stopAudio();
+  const d = getMedia(q.media.audio);
+  if(!d || !d.url) return;            // nastavlja se čim se zvuk učita
+  audioKey = key;
+  audioEl = new Audio(d.url);
+  if(ME.role === 'display'){ audioEl.play().catch(()=>{}); }   // ako preglednik traži klik, gumb je na ekranu
+}
+function audioControlHTML(){
+  if(!ME) return '';
+  if(ME.role === 'display'){
+    return '<div style="text-align:center; margin:8px 0;"><button class="primary" id="btn-audio" style="width:auto; padding:12px 28px;">🔊 Pusti / zaustavi pjesmu</button></div>';
+  }
+  if(G.state.hostId === ME.id){
+    return '<div style="margin:8px 0;"><button class="ghost" id="btn-audio">🔊 Pusti pjesmu na ovom uređaju</button><div style="color:var(--muted); font-size:12px; text-align:center; margin-top:4px;">Na velikom ekranu svira automatski.</div></div>';
+  }
+  return '<p class="sub" style="margin:8px 0;">🔊 Pjesma svira na velikom ekranu.</p>';
+}
+function questionMediaHTML(q, revealed){
+  if(!q || !q.media) return '';
+  const m = q.media;
+  let out = '';
+  if(m.image){
+    const d = getMedia(m.image);
+    if(!d) out += '<div class="center-note" style="padding:10px;">Učitavam sliku...</div>';
+    else if(d.kind === 'missing') out += '<div class="center-note" style="padding:10px;">Slika nije pronađena.</div>';
+    else {
+      let tilesHTML = '';
+      if(m.tiles && !revealed){
+        const isPlayer = ME && ME.role === 'player' && G.state.hostId !== ME.id;
+        const open = isPlayer ? (myClueState().cluesOpen || 1) : 0;
+        tilesHTML = m.tiles.map((t,i)=> (i + 1 > open)
+          ? `<div class="tile" style="left:${t[0]}%; top:${t[1]}%; width:${t[2]}%; height:${t[3]}%;">${i+1}.</div>` : '').join('');
+      }
+      out += `<div class="qmedia"><div class="qmedia-inner"><img src="${d.url}" alt="">${tilesHTML}</div></div>`;
+    }
+  }
+  if(m.audio) out += audioControlHTML();
+  return out;
+}
+
+function questionBadgeOnlyHTML(q){
   if(!q) return '';
   let label, cls = '';
   if(q.type === 'mc') label = 'ABCD · 1 bod';
@@ -450,6 +553,8 @@ function questionTypeBadgeHTML(q){
   else return '';
   return `<div class="type-badge ${cls}">${label}</div>`;
 }
+
+function questionTypeBadgeHTML(q){ return questionBadgeOnlyHTML(q) + questionMediaHTML(q, false); }
 
 function timerPillHTML(){
   const cfg = getTimerConfig();
@@ -1230,6 +1335,8 @@ let autoClosedFor = null;
 let autoClueAdvancedFor = null; // "qIndex:cluesOpen" - da se auto-otvaranje sljedeće natuknice ne pokrene više puta
 
 function render(){
+  syncAudio();
+  preloadMedia();
   const activeEl = document.activeElement;
   const typingInInput = activeEl && (activeEl.id === 'text-input' || activeEl.id === 'num-input' || activeEl.id === 'name-input' || activeEl.classList.contains('timer-sec'));
   const myAnswered = (ME && G.answers[ME.id] !== undefined);
@@ -1796,6 +1903,7 @@ function hostScreenHTML(state, players, scores){
         <div class="eyebrow">Rezultat <span class="badge-host">HOST</span></div>
         <div class="big-emoji pop-in">✅</div>
         <h1 class="title-hero" style="text-align:center; font-size:24px;">Točan odgovor:<br>${answerText}</h1>
+        ${questionMediaHTML(q, true)}
         ${gradingBlock}
         <div class="card">
           <div style="font-weight:600; font-size:14px; color:var(--muted); margin-bottom:10px;">Trenutna ljestvica</div>
@@ -1968,7 +2076,7 @@ function playerScreenHTML(state, players, scores){
       const myClues = myClueState();
       const myOpen = myClues.cluesOpen || 1;
       const myRemaining = clueRemainingSecondsFor(myClues);
-      const cluesShown = q.clues.slice(0, myOpen).map((c,i)=>`<div class="player-chip"><div class="name-row"><div class="avatar">${i+1}</div><div>${c}</div></div></div>`).join('');
+      const cluesShown = (q.media && q.media.tiles) ? '' : q.clues.slice(0, myOpen).map((c,i)=>`<div class="player-chip"><div class="name-row"><div class="avatar">${i+1}</div><div>${c}</div></div></div>`).join('');
       const timerHTML = myRemaining !== null ? `<div class="timer-banner ${myRemaining<=5?'critical':''}" id="timer-pill">⏱️ <span id="timer-num">${myRemaining}</span></div>` : '';
       return `
         <div style="padding-top:12px;">
@@ -2011,6 +2119,7 @@ function playerScreenHTML(state, players, scores){
         <div class="big-emoji pop-in">${myPoints>0 ? '🎉' : (myPoints<0 ? '😬' : '😅')}</div>
         <h1 class="title-hero pop-in">${resultMsg}</h1>
         <p class="sub">Tvoj odgovor: ${myAnswerText}<br>Točan odgovor: ${answerText}</p>
+        ${questionMediaHTML(q, true)}
         ${partyLine}
         <div class="card" style="text-align:left;">
           <div style="font-weight:600; font-size:14px; color:var(--muted); margin-bottom:10px;">Ljestvica</div>
@@ -2153,6 +2262,7 @@ function displayScreenHTML(state, players, scores){
       <div class="stage">
         <div class="eyebrow">Točan odgovor</div>
         <div class="stage-answer">${answerText}</div>
+        ${questionMediaHTML(q, true)}
         ${partyBlock}
         <div class="card stage-board">
           <div style="font-weight:600; font-size:14px; color:var(--muted); margin-bottom:12px;">Ljestvica</div>
@@ -2177,6 +2287,7 @@ function displayScreenHTML(state, players, scores){
 function init(){
   loadSoundPref();
   document.getElementById('btn-home').addEventListener('click', goHome);
+  document.addEventListener('click', e=>{ if(e.target && e.target.closest && e.target.closest('#btn-audio')) toggleAudio(); });
   document.getElementById('btn-board').addEventListener('click', toggleScoreboard);
   const soundBtn = document.getElementById('btn-sound');
   soundBtn.textContent = soundOn ? '🔊' : '🔇';

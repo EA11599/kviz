@@ -136,6 +136,8 @@ let newQType = 'mc';
 let parsedQuestions = [];
 let parsedErrors = [];
 let importTarget = 'new';
+let mediaFileMap = {};   // mala slova naziva -> File
+let mediaBusy = '';      // poruka o napretku dok se mediji obrađuju
 
 function uid(){ return Math.random().toString(36).slice(2,10); }
 function toast(msg){
@@ -159,6 +161,32 @@ db.ref('hostTrivia').on('value', snap=>{
   render();
 });
 
+const DEFAULT_TILES = [[0,0,20,100],[20,0,20,100],[40,0,20,100],[60,0,20,100],[80,0,20,100]];
+function parseTiles(str){
+  const parts = String(str || '').split(';').map(s=>s.trim()).filter(Boolean);
+  if(parts.length !== 5) return null;
+  const tiles = parts.map(p => p.split(',').map(x => parseFloat(String(x).replace(',', '.'))));
+  return tiles.every(t => t.length === 4 && t.every(n => !isNaN(n))) ? tiles : null;
+}
+// stupci: slika, zvuk, plocice, zvuk_start, zvuk_trajanje
+function rowMediaFiles(row){
+  const img = String(row.slika || '').trim();
+  const aud = String(row.zvuk || '').trim();
+  if(!img && !aud) return null;
+  const mf = {};
+  if(img) mf.image = img;
+  if(aud){
+    mf.audio = aud;
+    mf.audioStart = Math.max(parseFloat(row.zvuk_start) || 0, 0);
+    mf.audioLen = Math.min(Math.max(parseFloat(row.zvuk_trajanje) || 30, 3), 60);
+  }
+  const pl = String(row.plocice || '').trim();
+  if(pl){ mf.tilesRaw = pl; mf.tiles = parseTiles(pl); }
+  return mf;
+}
+
+function mfProp(row){ const mf = rowMediaFiles(row); return mf ? { mediaFiles: mf } : {}; }
+
 function parseImportRows(rows){
   const questions = [];
   const errors = [];
@@ -179,22 +207,28 @@ function parseImportRows(rows){
       if(opts.some(o=>!o)){ errors.push(`Redak ${rowNum}: nedostaje jedna od opcija A-D.`); return; }
       const correctNum = parseInt(row.tocno, 10);
       if(!correctNum || correctNum < 1 || correctNum > 4){ errors.push(`Redak ${rowNum}: 'tocno' mora biti broj 1-4.`); return; }
-      questions.push({ type:'mc', text: pitanje, options: opts, correct: correctNum - 1, category: kategorija });
+      questions.push({ type:'mc', text: pitanje, options: opts, correct: correctNum - 1, category: kategorija, ...mfProp(row) });
     } else if(tip === 'broj'){
       const correctNum = parseFloat(row.tocno);
       if(isNaN(correctNum)){ errors.push(`Redak ${rowNum}: 'tocno' mora biti broj.`); return; }
-      questions.push({ type:'num', text: pitanje, correct: correctNum, unit: String(row.jedinica||'').trim(), category: kategorija });
+      questions.push({ type:'num', text: pitanje, correct: correctNum, unit: String(row.jedinica||'').trim(), category: kategorija, ...mfProp(row) });
     } else if(tip === 'klasicno'){
       const correctText = String(row.tocno || '').trim();
       if(!correctText){ errors.push(`Redak ${rowNum}: 'tocno' ne smije biti prazno.`); return; }
       const special = String(row.posebna_kategorija || '').trim().toUpperCase() === 'DA';
-      questions.push({ type:'open', text: pitanje, correct: correctText, special, category: kategorija });
+      questions.push({ type:'open', text: pitanje, correct: correctText, special, category: kategorija, ...mfProp(row) });
     } else if(tip === 'natuknice'){
       const clues = ['natuknica1','natuknica2','natuknica3','natuknica4','natuknica5'].map(k => String(row[k] || '').trim());
-      if(clues.some(c=>!c)){ errors.push(`Redak ${rowNum}: nedostaje jedna od 5 natuknica.`); return; }
+      const mf = rowMediaFiles(row);
+      const allBlank = clues.every(c=>!c);
+      if(mf && mf.image && allBlank){
+        // natuknice sa slikom: 5 pločica otkriva sliku (1. pločica = 5 bodova ... 5. = 1 bod)
+        if(mf.tilesRaw && !mf.tiles){ errors.push(`Redak ${rowNum}: 'plocice' moraju biti 5 skupina "x,y,w,h" odvojenih s ';' (postoci).`); return; }
+        if(!mf.tiles) mf.tiles = DEFAULT_TILES.map(t=>t.slice());
+      } else if(clues.some(c=>!c)){ errors.push(`Redak ${rowNum}: nedostaje jedna od 5 natuknica.`); return; }
       const correctText = String(row.tocno || '').trim();
       if(!correctText){ errors.push(`Redak ${rowNum}: 'tocno' ne smije biti prazno.`); return; }
-      questions.push({ type:'clues', text: pitanje, clues, correct: correctText, category: kategorija });
+      questions.push({ type:'clues', text: pitanje, clues, correct: correctText, category: kategorija, ...(mf ? { mediaFiles: mf } : {}) });
     } else {
       errors.push(`Redak ${rowNum}: stupac 'tip' mora biti 'abcd', 'klasicno', 'broj', 'natuknice' ili 'pauza' (piše '${row.tip||''}').`);
     }
@@ -267,15 +301,142 @@ async function doImportTrivia(){
   parsedTriviaErrors = [];
 }
 
+/* ---------- Obrada slika i zvuka (u pregledniku) ---------- */
+function neededMediaNames(){
+  const names = [];
+  parsedQuestions.forEach(q=>{
+    if(q.mediaFiles){
+      if(q.mediaFiles.image) names.push(q.mediaFiles.image);
+      if(q.mediaFiles.audio) names.push(q.mediaFiles.audio);
+    }
+  });
+  return [...new Set(names)];
+}
+function missingMediaNames(){ return neededMediaNames().filter(n => !mediaFileMap[n.toLowerCase()]); }
+
+function blobToDataURL(blob){
+  return new Promise((resolve, reject)=>{
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+async function processImageFile(file){
+  const url = URL.createObjectURL(file);
+  try{
+    const img = await new Promise((resolve, reject)=>{
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error('slika se ne može otvoriti: ' + file.name));
+      im.src = url;
+    });
+    const MAX = 1280;
+    const k = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    return { kind:'image', mime:'image/jpeg', data: cv.toDataURL('image/jpeg', 0.82), name: file.name };
+  } finally { URL.revokeObjectURL(url); }
+}
+function encodeWav(samples, sampleRate){
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(buf);
+  const wr = (o, str) => { for(let i=0;i<str.length;i++) v.setUint8(o+i, str.charCodeAt(i)); };
+  wr(0,'RIFF'); v.setUint32(4, 36 + samples.length*2, true); wr(8,'WAVE'); wr(12,'fmt ');
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,sampleRate,true); v.setUint32(28,sampleRate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+  wr(36,'data'); v.setUint32(40, samples.length*2, true);
+  let o = 44;
+  for(let i=0;i<samples.length;i++, o+=2){
+    const x = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7FFF, true);
+  }
+  return new Blob([buf], { type:'audio/wav' });
+}
+async function processAudioFile(file, start, len){
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC();
+  let decoded;
+  try{ decoded = await ac.decodeAudioData(await file.arrayBuffer()); }
+  finally { try{ ac.close(); }catch(e){} }
+  const st = Math.min(start, Math.max(decoded.duration - 1, 0));
+  const dur = Math.max(Math.min(len, decoded.duration - st), 1);
+  const SR = 22050;
+  const off = new OfflineAudioContext(1, Math.ceil(dur * SR), SR);
+  const src = off.createBufferSource();
+  src.buffer = decoded; src.connect(off.destination); src.start(0, st, dur);
+  const rendered = await off.startRendering();
+  const pcm = rendered.getChannelData(0).slice();
+  const fade = Math.min(Math.floor(SR * 0.4), pcm.length);        // kratko stišavanje na kraju isječka
+  for(let i=0;i<fade;i++) pcm[pcm.length - 1 - i] *= i / fade;
+  const blob = encodeWav(pcm, SR);
+  return { kind:'audio', mime:'audio/wav', data: await blobToDataURL(blob), name: file.name };
+}
+// vraća preslikavanje "slika:naziv" / "zvuk:naziv:start:len" -> id u bazi
+async function uploadNeededMedia(){
+  const jobs = {};
+  parsedQuestions.forEach(q=>{
+    const mf = q.mediaFiles; if(!mf) return;
+    if(mf.image) jobs['i|' + mf.image.toLowerCase()] = { type:'i', name: mf.image };
+    if(mf.audio) jobs['a|' + mf.audio.toLowerCase() + '|' + mf.audioStart + '|' + mf.audioLen] = { type:'a', name: mf.audio, start: mf.audioStart, len: mf.audioLen };
+  });
+  const keys = Object.keys(jobs), ids = {};
+  let n = 0;
+  for(const key of keys){
+    n++;
+    const j = jobs[key];
+    mediaBusy = `Obrađujem medije ${n} / ${keys.length}: ${j.name}`;
+    render();
+    const file = mediaFileMap[j.name.toLowerCase()];
+    const rec = j.type === 'i' ? await processImageFile(file) : await processAudioFile(file, j.start, j.len);
+    const id = (j.type === 'i' ? 'i_' : 'a_') + uid() + uid();
+    await db.ref('media/' + id).set(rec);
+    ids[key] = id;
+  }
+  return ids;
+}
+function buildMediaRef(mf, ids){
+  const m = {};
+  if(mf.image) m.image = ids['i|' + mf.image.toLowerCase()];
+  if(mf.audio) m.audio = ids['a|' + mf.audio.toLowerCase() + '|' + mf.audioStart + '|' + mf.audioLen];
+  if(mf.tiles) m.tiles = mf.tiles;
+  return m;
+}
+
 async function doImport(){
   if(parsedQuestions.length === 0) return;
-  const withCategory = parsedQuestions.map(q => ({...q}));
+  const titleInput = document.getElementById('import-new-title');
+  const newTitle = titleInput ? titleInput.value.trim() : '';
+  if(importTarget === 'new' && !newTitle){ toast('Upiši naziv novog kviza'); return; }
+  const missing = missingMediaNames();
+  if(missing.length){ toast('Nedostaju datoteke: ' + missing.slice(0,3).join(', ') + (missing.length>3 ? '…' : '')); return; }
+  let mediaIds = {};
+  if(neededMediaNames().length){
+    try{ mediaIds = await uploadNeededMedia(); }
+    catch(err){
+      mediaBusy = '';
+      render();
+      const denied = err && /PERMISSION_DENIED|permission/i.test(String(err.message || err));
+      alert(denied
+        ? 'Baza ne dopušta spremanje slika i zvuka. U Firebaseu (Realtime Database → Rules) dodaj čvor "media" (vidi firebase_pravila.json) i klikni Publish.'
+        : 'Obrada medija nije uspjela: ' + (err && err.message ? err.message : err));
+      return;
+    }
+    mediaBusy = '';
+  }
+  const withCategory = parsedQuestions.map(q => {
+    const c = { ...q };
+    if(c.mediaFiles){ c.media = buildMediaRef(c.mediaFiles, mediaIds); delete c.mediaFiles; }
+    return c;
+  });
   const cleanForQuiz = withCategory.map(({category, ...rest}) => rest);
 
   let targetId = importTarget;
   if(importTarget === 'new'){
-    const title = document.getElementById('import-new-title').value.trim();
-    if(!title){ toast('Upiši naziv novog kviza'); return; }
+    const title = newTitle;
     targetId = uid();
     await db.ref('quizzes/' + targetId).set({ title, questions: [] });
   }
@@ -293,6 +454,7 @@ async function doImport(){
   selectedQuizId = targetId;
   parsedQuestions = [];
   parsedErrors = [];
+  mediaFileMap = {};
   toast(`Uvezeno ${cleanForQuiz.length} pitanja`);
 }
 
@@ -319,6 +481,22 @@ async function generateRandomQuiz(){
   await db.ref('quizzes/' + newId).set({ title, questions: picked });
   selectedQuizId = newId;
   toast('Nasumični kviz generiran');
+}
+
+function mediaSectionHTML(){
+  const names = neededMediaNames();
+  if(!names.length) return '';
+  const rows = names.map(n => {
+    const ok = !!mediaFileMap[n.toLowerCase()];
+    return `<div class="qmeta" style="color:${ok ? '#9BE3A9' : '#F0B4B4'};">${ok ? '✓' : '✗ nedostaje'} ${n}</div>`;
+  }).join('');
+  return `
+    <div class="q-item" style="margin-top:10px;">
+      <div class="qtext">Slike i zvuk (${names.length} datoteka)</div>
+      <div class="qmeta">Odaberi sve datoteke odjednom (slike i glazbu) iz mape na računalu. Poklapaju se po nazivu iz Excela, neovisno o velikim i malim slovima.</div>
+      <input type="file" id="media-files" multiple accept="image/*,audio/*,.mp3,.wav,.m4a,.ogg" style="margin-top:8px;">
+      <div style="margin-top:8px;">${rows}</div>
+    </div>`;
 }
 
 function render(){
@@ -356,6 +534,7 @@ function render(){
       <p class="sub">Popuni <a href="predlozak_pitanja.xlsx" style="color:var(--teal);">predlozak_pitanja.xlsx</a>, spremi, i učitaj ovdje.</p>
       <input type="file" id="import-file" accept=".xlsx,.xls,.csv">
       ${importPreview}
+      ${mediaSectionHTML()}
       ${ parsedQuestions.length ? `
         <hr>
         <label>Uvezi u</label>
@@ -364,7 +543,7 @@ function render(){
           ${quizIds.map(id=>`<option value="${id}" ${importTarget===id?'selected':''}>${QUIZZES[id].title||'Bez naziva'}</option>`).join('')}
         </select>
         ${ importTarget === 'new' ? `<label>Naziv novog kviza</label><input type="text" id="import-new-title" placeholder="npr. Filmovi i glazba">` : '' }
-        <button class="primary" id="btn-do-import">Uvezi ${parsedQuestions.length} pitanja</button>
+        <button class="primary" id="btn-do-import" ${mediaBusy || missingMediaNames().length ? 'disabled' : ''}>${mediaBusy ? mediaBusy : `Uvezi ${parsedQuestions.length} pitanja`}</button>
       ` : ''}
     </div>
   `;
@@ -399,10 +578,11 @@ function render(){
         : q.type === 'clues'
         ? `natuknice (5) · točno: ${q.correct}`
         : `⏸️ pauza / ljestvica`;
+      const mediaMark = q.media ? ` · ${q.media.image ? '🖼️ slika' : ''}${q.media.image && q.media.audio ? ' + ' : ''}${q.media.audio ? '🔊 zvuk' : ''}` : '';
       return `
         <div class="q-item">
           <div class="qtext">${i+1}. ${q.text}</div>
-          <div class="qmeta">${meta}</div>
+          <div class="qmeta">${meta}${mediaMark}</div>
           <div style="margin-top:8px;"><button class="small danger" data-del-q="${i}">Obriši pitanje</button></div>
         </div>`;
     }).join('');
@@ -562,6 +742,10 @@ function bind(){
     render();
   });
   document.getElementById('btn-do-import')?.addEventListener('click', doImport);
+  document.getElementById('media-files')?.addEventListener('change', (e)=>{
+    Array.from(e.target.files || []).forEach(f => { mediaFileMap[f.name.toLowerCase()] = f; });
+    render();
+  });
   document.getElementById('btn-generate')?.addEventListener('click', generateRandomQuiz);
   document.getElementById('btn-clear-players')?.addEventListener('click', async ()=>{
     if(!confirm('Ukloniti sve igrače i osloboditi ulogu voditelja? Odabrani kviz ostaje isti.')) return;
