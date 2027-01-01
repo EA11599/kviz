@@ -610,6 +610,34 @@
     .home-side{ max-width:440px; width:100%; }
     .home-admin{ text-align:left; }
   }
+
+  /* ===== Početna: profesionalniji izgled ===== */
+  .home .eyebrow{ color:#60A5FA !important; letter-spacing:.2em; }
+  h1.brand{ font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:clamp(64px,13vw,92px); line-height:1; letter-spacing:-.04em; margin:6px 0 28px; color:#fff; text-align:center; }
+  h1.brand span{ color:#F97316; }
+  .role-btn{ position:relative; width:100%; padding:16px 18px; gap:16px; border:1.5px solid rgba(255,255,255,.14); background:transparent; border-radius:8px; transition:background .15s,border-color .15s; }
+  .role-btn:hover{ background:rgba(255,255,255,.05); border-color:rgba(255,255,255,.3); }
+  .role-btn .ric, .role-btn .ricon{ flex:none; width:44px; height:44px; border-radius:8px; background:rgba(96,165,250,.14); color:#60A5FA; display:flex; align-items:center; justify-content:center; font-size:0; }
+  .role-btn .ic{ width:24px; height:24px; }
+  .role-btn .rtext{ flex:1; }
+  .role-btn .rtext strong{ font-family:'Space Grotesk',sans-serif; font-size:17px; color:#fff; font-weight:600; }
+  .role-btn .rtext span{ font-weight:400; font-size:13.5px; }
+  .role-btn .chev{ flex:none; width:20px; height:20px; color:#94A3B8; }
+  .role-btn.primary-role{ background:#F97316; border-color:#F97316; }
+  .role-btn.primary-role:hover{ background:#EA6A0C; }
+  .role-btn.primary-role .ricon{ background:rgba(255,255,255,.2); color:#fff; }
+  .role-btn.primary-role .rtext span, .role-btn.primary-role .chev{ color:rgba(255,255,255,.85); }
+  .google-btn{ display:flex; align-items:center; justify-content:center; gap:10px; width:100%; background:#fff !important; color:#1E293B !important; border:none !important; font-weight:600; }
+  .home-admin{ margin-top:28px; padding-top:16px; border-top:1px solid rgba(255,255,255,.1); }
+  .home-admin a{ color:#94A3B8 !important; font-size:13px !important; }
+  .home-admin a:hover{ color:#fff !important; }
+  @media (min-width: 900px){
+    h1.brand{ text-align:left; font-size:clamp(96px,11vw,150px); margin:6px 0 22px; }
+    #app:has(.home){ min-height:0 !important; padding:0 18px !important; }
+    .home{ padding:0 !important; min-height:100vh; }
+    .home-hero .eyebrow, .wide-mode .home-hero .eyebrow{ font-size:13px; }
+    .home-side{ padding:0; }
+  }
 </style>
 </head>
 <body>
@@ -1070,16 +1098,16 @@ function accountBoxHTML(){
         <div><div style="font-size:15px;"><strong>${escHtml((MY_PROFILE && MY_PROFILE.name) || AUTH_USER.name || 'Google račun')}</strong></div>
         <div style="color:var(--muted); font-size:12px; margin-top:2px;">Prijavljen/a · rezultati se spremaju u statistiku.</div></div></div>
       <div style="display:flex; gap:8px; margin-top:10px;">
-        <button class="ghost" id="btn-edit-profile">✏️ Uredi profil</button>
-        <button class="ghost" id="btn-stats">📊 Moja statistika</button>
+        <button class="ghost" id="btn-edit-profile">Uredi profil</button>
+        <button class="ghost" id="btn-stats">Statistika</button>
         <button class="ghost" id="btn-signout">Odjava</button>
       </div></div>`;
   }
   const signBtn = GSI_CLIENT_ID
     ? '<div id="gsi-btn" style="display:flex; justify-content:center; margin-top:12px; min-height:44px;"></div><div id="gsi-err" style="text-align:center; color:#ff9a9a; font-size:13px;"></div>'
-    : '<button class="ghost" id="btn-signin" style="margin-top:12px;">🔑 Prijavi se Googleom (neobavezno)</button>';
+    : '<button class="ghost google-btn" id="btn-signin" style="margin-top:12px;"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="#4285F4" d="M22.5 12.2c0-.8-.1-1.5-.2-2.2H12v4.3h5.9a5 5 0 0 1-2.2 3.3v2.7h3.5c2.1-1.9 3.3-4.7 3.3-8.1z"/><path fill="#34A853" d="M12 23c3 0 5.4-1 7.2-2.7l-3.5-2.7c-1 .7-2.2 1-3.7 1-2.8 0-5.2-1.9-6-4.5H2.4v2.8A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M6 14.1a6.6 6.6 0 0 1 0-4.2V7.1H2.4a11 11 0 0 0 0 9.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3 .6 4.2 1.6l3.1-3.1A11 11 0 0 0 2.4 7.1L6 9.9c.8-2.6 3.2-4.5 6-4.5z"/></svg> Prijava Google računom</button>';
   return `${signBtn}
-    <div style="text-align:center; color:var(--muted); font-size:12px; margin-top:6px;">Bez prijave igraš kao gost; prijava služi samo za statistiku kroz vrijeme.</div>
+    <div style="text-align:center; color:var(--muted); font-size:12px; margin-top:6px;">Prijava je neobavezna i služi samo za praćenje statistike.</div>
     ${authError ? `<div style="text-align:center; color:#ff9a9a; font-size:13px; margin-top:8px;">${escHtml(authError)}</div>` : ''}`;
 }
 
@@ -2104,47 +2132,16 @@ function joinScreenHTML(){
   return `
     <div class="home">
      <div class="home-hero">
-      <div class="eyebrow">Dobrodošli na</div>
-      <svg viewBox="0 0 640 220" xmlns="http://www.w3.org/2000/svg" class="mega-title-img" role="img" aria-label="KVIZ">
-        <defs>
-          <linearGradient id="gK" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FDBA74"/><stop offset="100%" stop-color="#F97316"/></linearGradient>
-          <linearGradient id="gV" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#93C5FD"/><stop offset="100%" stop-color="#3B82F6"/></linearGradient>
-          <linearGradient id="gI" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#CBD5E1"/></linearGradient>
-          <linearGradient id="gZ" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#93C5FD"/><stop offset="100%" stop-color="#60A5FA"/></linearGradient>
-          <filter id="softShadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#040A18" flood-opacity="0.45"/></filter>
-        </defs>
-        <g filter="url(#softShadow)" font-family="'Baloo 2', sans-serif" font-weight="800" font-size="150" text-anchor="middle">
-          <text x="128" y="155" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linejoin="round">K</text>
-          <text x="128" y="155" fill="url(#gK)" stroke="#1E293B" stroke-width="4" stroke-linejoin="round">K</text>
-          <text x="256" y="155" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linejoin="round">V</text>
-          <text x="256" y="155" fill="url(#gV)" stroke="#1E293B" stroke-width="4" stroke-linejoin="round">V</text>
-          <text x="368" y="155" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linejoin="round">I</text>
-          <text x="368" y="155" fill="url(#gI)" stroke="#1E293B" stroke-width="4" stroke-linejoin="round">I</text>
-          <text x="472" y="155" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linejoin="round">Z</text>
-          <text x="472" y="155" fill="url(#gZ)" stroke="#1E293B" stroke-width="4" stroke-linejoin="round">Z</text>
-        </g>
-        <g font-family="'Baloo 2', sans-serif" font-weight="800" font-size="90" transform="rotate(14 572 90)">
-          <text x="572" y="105" text-anchor="middle" fill="none" stroke="#F6F1FF" stroke-width="10" stroke-linejoin="round">?</text>
-          <text x="572" y="105" text-anchor="middle" fill="#F97316" stroke="#1E293B" stroke-width="3" stroke-linejoin="round">?</text>
-        </g>
-        <g fill="#FFD873">
-          <path d="M64 40 l6 14 14 6 -14 6 -6 14 -6 -14 -14 -6 14 -6 z"/>
-          <path d="M566 178 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4 z"/>
-        </g>
-        <g fill="#7FC4FF">
-          <path d="M40 150 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4 z"/>
-        </g>
-      </svg>
-      <p class="sub home-sub">Voditelj bira temu i pokreće pitanja, ostali odgovaraju na svom mobitelu.</p>
+      <h1 class="brand">Kviz<span>?</span></h1>
      </div>
      <div class="home-side">
-      <button class="role-btn" id="btn-role-player">
-        <div class="ricon">📱</div>
-        <div class="rtext"><strong>Igram na mobitelu</strong><span>Odgovaraš na pitanja i vidiš svoje bodove</span></div>
+      <button class="role-btn primary-role" id="btn-role-player">
+        <div class="ricon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg></div>
+        <div class="rtext"><strong>Igram na mobitelu</strong><span>Odgovaraš na pitanja i vidiš svoje bodove</span></div><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
       </button>
       <button class="role-btn" id="btn-role-display">
-        <div class="ricon">🖥️</div>
-        <div class="rtext"><strong>Prikaz za veliki ekran</strong><span>Otvori na laptopu ili TV-u da svi zajedno prate pitanja</span></div>
+        <div class="ricon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
+        <div class="rtext"><strong>Prikaz za veliki ekran</strong><span>Otvori na laptopu ili TV-u da svi zajedno prate pitanja</span></div><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
       </button>
       <div class="card" id="name-form" style="display:${joinStep==='name-entry'?'block':'none'};">
         <div style="margin-bottom:12px; font-weight:600; font-size:14px; color:var(--muted);">Kako se zoveš? (igraš kao gost)</div>
@@ -2153,7 +2150,7 @@ function joinScreenHTML(){
       ${accountBoxHTML()}
       ${installBoxHTML()}
       <div class="home-admin">
-        <a href="admin.html" target="_blank" rel="noopener" style="color:var(--muted); font-size:12px; text-decoration:none;">⚙️ Upravljanje pitanjima (admin)</a>
+        <a href="admin.html" target="_blank" rel="noopener" style="color:var(--muted); font-size:12px; text-decoration:none;">Upravljanje pitanjima</a>
       </div>
      </div>
     </div>
