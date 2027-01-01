@@ -677,6 +677,13 @@
   .hi-table{ padding:0 14px 12px; } .hi-row{ display:flex; gap:10px; padding:6px 0; border-top:1px solid rgba(255,255,255,.08); } .hi-r{ width:22px; color:#60A5FA; font-weight:700; } .hi-n{ flex:1; }
   .sc-pts.counting{ color:#F97316; }
   @media (max-width:520px){ .pv-opts{ grid-template-columns:1fr; } }
+
+  .acc-btns{ display:flex; gap:8px; margin-top:12px; }
+  .acc-btns button{ flex:1 1 0; min-width:0; width:auto !important; padding:12px 6px !important; font-size:14px; white-space:nowrap; }
+
+  .home-admin{ display:flex; flex-wrap:wrap; justify-content:center; align-items:center; row-gap:6px; }
+  .home-admin a{ white-space:nowrap; }
+  @media (min-width:900px){ .home-admin{ justify-content:flex-start; } }
 </style>
 </head>
 <body>
@@ -1137,7 +1144,7 @@ function accountBoxHTML(){
       <div class="name-row">${avatarHTML(MY_PROFILE || { name: AUTH_USER.name })}
         <div><div style="font-size:15px;"><strong>${escHtml((MY_PROFILE && MY_PROFILE.name) || AUTH_USER.name || 'Google račun')}</strong></div>
         <div style="color:var(--muted); font-size:12px; margin-top:2px;">Prijavljen/a · rezultati se spremaju u statistiku.</div></div></div>
-      <div style="display:flex; gap:8px; margin-top:10px;">
+      <div class="acc-btns">
         <button class="ghost" id="btn-edit-profile">Uredi profil</button>
         <button class="ghost" id="btn-stats">Statistika</button>
         <button class="ghost" id="btn-signout">Odjava</button>
