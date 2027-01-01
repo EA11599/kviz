@@ -147,6 +147,13 @@
     background: linear-gradient(135deg, var(--violet), var(--pink)); color:white;
     flex-shrink:0;
   }
+  .avatar img{ width:100%; height:100%; border-radius:50%; object-fit:cover; display:block; }
+  .avatar.emo{ background:rgba(255,255,255,.12); font-size:1.15em; }
+  .avatar-pick{ display:flex; align-items:center; gap:14px; margin-bottom:12px; }
+  .avatar-pick .avatar{ width:64px; height:64px; font-size:24px; }
+  .emoji-row{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .emoji-row button{ width:40px; height:40px; border-radius:12px; font-size:22px; padding:0; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.15); cursor:pointer; }
+  .emoji-row button.sel{ outline:2px solid var(--gold,#FFD873); }
   .name-row{ display:flex; align-items:center; gap:10px; }
   .score-row{
     display:flex; align-items:center; justify-content:space-between;
@@ -349,6 +356,7 @@
 </div>
 <div id="modal-root"></div>
 <div id="power-root"></div>
+<input type="file" id="avatar-file" accept="image/*" hidden>
 <div class="toast" id="toast"></div>
 
 <script src="qrcode.js"></script>
@@ -699,6 +707,7 @@ if(AUTH_OK){
   firebase.auth().onAuthStateChanged(u=>{
     AUTH_USER = u ? { uid: u.uid, name: (u.displayName || '').trim() } : null;
     if(!u){ statsData = null; }
+    watchProfile();
     if(!ME) render();
   });
 }
@@ -777,9 +786,11 @@ function accountBoxHTML(){
   if(!AUTH_OK) return '';
   if(AUTH_USER){
     return `<div class="card" style="margin-top:12px; text-align:left;">
-      <div style="font-size:14px;">✅ Prijavljen/a: <strong>${escHtml(AUTH_USER.name || 'Google račun')}</strong></div>
-      <div style="color:var(--muted); font-size:12px; margin-top:4px;">Tvoji rezultati se spremaju u statistiku.</div>
+      <div class="name-row">${avatarHTML(MY_PROFILE || { name: AUTH_USER.name })}
+        <div><div style="font-size:15px;"><strong>${escHtml((MY_PROFILE && MY_PROFILE.name) || AUTH_USER.name || 'Google račun')}</strong></div>
+        <div style="color:var(--muted); font-size:12px; margin-top:2px;">Prijavljen/a · rezultati se spremaju u statistiku.</div></div></div>
       <div style="display:flex; gap:8px; margin-top:10px;">
+        <button class="ghost" id="btn-edit-profile">✏️ Uredi profil</button>
         <button class="ghost" id="btn-stats">📊 Moja statistika</button>
         <button class="ghost" id="btn-signout">Odjava</button>
       </div></div>`;
@@ -824,7 +835,7 @@ async function recordMyStats(){
     const playersN = Math.max(others.length, 1);
     const game = { ts: Date.now(), quiz: quiz.title || '', players: playersN, score: myScore, rank, win: (rank === 1 && playersN >= 2), byType };
     await db.ref('stats/' + AUTH_USER.uid + '/games/' + key).set(game);
-    await db.ref('stats/' + AUTH_USER.uid + '/profile').set({ name: ME.name || AUTH_USER.name || 'Igrač', updated: Date.now() });
+    await db.ref('stats/' + AUTH_USER.uid + '/profile').update({ name: (MY_PROFILE && MY_PROFILE.name) || ME.name || AUTH_USER.name || 'Igrač', updated: Date.now() });
     statsSavedKey = key;
     statsData = null; // osvježi kad se sljedeći put otvori statistika
     toast('📊 Rezultat spremljen u statistiku');
@@ -972,6 +983,31 @@ function tryRestoreSession(){
   clearSession(); // igra je u međuvremenu resetirana ili je igrač uklonjen
 }
 function initials(name){ return (name||'?').trim().slice(0,2).toUpperCase(); }
+// Avatar igrača: fotografija (data:), emoji ('e:🦊') ili inicijali
+function avatarHTML(p, style){
+  const st = style ? ` style="${style}"` : '';
+  const a = p && p.avatar;
+  if(a && a.indexOf('data:image/') === 0) return `<div class="avatar"${st}><img src="${a}" alt=""></div>`;
+  if(a && a.indexOf('e:') === 0) return `<div class="avatar emo"${st}>${escHtml(a.slice(2))}</div>`;
+  return `<div class="avatar"${st}>${initials(p && p.name)}</div>`;
+}
+const AVATAR_EMOJI = ['🦊','🐼','🐸','🦄','🐯','🐙','🦁','🐧','🎅','🎄','⛄','🤶','🧝','🦌','🐻','🐵'];
+function resizeAvatar(file){
+  return new Promise((resolve, reject)=>{
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = ()=>{
+      const S = 96, c = document.createElement('canvas'); c.width = S; c.height = S;
+      const side = Math.min(im.naturalWidth, im.naturalHeight);
+      const sx = (im.naturalWidth - side)/2, sy = (im.naturalHeight - side)/2;
+      c.getContext('2d').drawImage(im, sx, sy, side, side, 0, 0, S, S);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.78));
+    };
+    im.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error('slika')); };
+    im.src = url;
+  });
+}
 function toast(msg){
   const t = document.getElementById('toast');
   if(!t) return;
@@ -1021,6 +1057,8 @@ function ensurePlayerInList(){
   if(!G.players[ME.id]){
     const rec = { name: ME.name, joined: firebase.database.ServerValue.TIMESTAMP };
     if(AUTH_USER) rec.uid = AUTH_USER.uid;
+    const av = ME.avatar || (MY_PROFILE && MY_PROFILE.avatar);
+    if(av) rec.avatar = av;
     db.ref('players/' + ME.id).set(rec);
   } else {
     wasInGame = true;
@@ -1177,7 +1215,7 @@ function cluePlayerListHTML(players){
     const cs = (G.playerClues && G.playerClues[pid]) || { cluesOpen: 1 };
     const remaining = clueRemainingSecondsFor(cs);
     const timeTxt = remaining === null ? '' : ` · ⏱️ ${remaining}s`;
-    return `<div class="player-chip"><div class="name-row"><div class="avatar">${initials(name)}</div><div>${name}</div></div><div style="color:var(--muted); font-size:13px;">${cs.cluesOpen||1}/5${timeTxt}</div></div>`;
+    return `<div class="player-chip"><div class="name-row">${avatarHTML(players[pid])}<div>${name}</div></div><div style="color:var(--muted); font-size:13px;">${cs.cluesOpen||1}/5${timeTxt}</div></div>`;
   }).join('');
 }
 
@@ -1187,7 +1225,7 @@ function answeredStatusHTML(players){
   return ids.map(pid=>{
     const name = players[pid].name || 'Igrač';
     const done = G.answers[pid] !== undefined;
-    return `<div class="player-chip"><div class="name-row"><div class="avatar">${initials(name)}</div><div>${name}</div></div><div style="font-size:19px;">${done ? '✅' : '⏳'}</div></div>`;
+    return `<div class="player-chip"><div class="name-row">${avatarHTML(players[pid])}<div>${name}</div></div><div style="font-size:19px;">${done ? '✅' : '⏳'}</div></div>`;
   }).join('');
 }
 
@@ -1198,7 +1236,7 @@ function scoreboardHTML(players, scores, meId, canRemove){
     <div class="score-row ${r.pid===meId?'me':''}">
       <div class="name-row">
         <div class="rank ${i===0?'gold':''}">${i+1}</div>
-        <div class="avatar" style="width:28px;height:28px;font-size:12px;">${initials(r.name)}</div>
+        ${avatarHTML(players[r.pid], 'width:28px;height:28px;font-size:12px;')}
         <div>${r.name}${r.pid===meId?' <span style="color:var(--muted);font-size:12px;">(ti)</span>':''}</div>
       </div>
       <div style="display:flex; align-items:center; gap:10px;">
@@ -1468,7 +1506,7 @@ function render(){
   syncAudio();
   preloadMedia();
   const activeEl = document.activeElement;
-  const typingInInput = activeEl && (activeEl.id === 'text-input' || activeEl.id === 'num-input' || activeEl.id === 'name-input' || activeEl.classList.contains('timer-sec'));
+  const typingInInput = activeEl && (activeEl.id === 'text-input' || activeEl.id === 'num-input' || activeEl.id === 'name-input' || activeEl.id === 'prof-name' || activeEl.classList.contains('timer-sec'));
   const myAnswered = (ME && G.answers[ME.id] !== undefined);
   const myClueCount = (ME && G.playerClues && G.playerClues[ME.id] && G.playerClues[ME.id].cluesOpen) || 0;
   const timeUpNow = !!(getTimerConfig() && getRemainingSeconds() <= 0);
@@ -1495,6 +1533,14 @@ function render(){
     app.style.maxWidth = window.innerWidth >= 700 ? '620px' : '460px';
     app.innerHTML = statsScreenHTML();
     bindStats();
+    return;
+  }
+
+  if(!ME && AUTH_USER && (profileEditing || needsProfile())){
+    if(!profDraft){ profDraft = { name: firstName(AUTH_USER.name), avatar: '' }; }
+    app.style.maxWidth = '460px';
+    app.innerHTML = profileScreenHTML();
+    bindProfile();
     return;
   }
 
@@ -1623,7 +1669,7 @@ function joinScreenHTML(){
         <div class="rtext"><strong>Prikaz za veliki ekran</strong><span>Otvori na laptopu ili TV-u da svi zajedno prate pitanja</span></div>
       </button>
       <div class="card" id="name-form" style="display:${joinStep==='name-entry'?'block':'none'};">
-        <div style="margin-bottom:12px; font-weight:600; font-size:14px; color:var(--muted);">Kako se zoveš?</div>
+        <div style="margin-bottom:12px; font-weight:600; font-size:14px; color:var(--muted);">Kako se zoveš? (igraš kao gost)</div>
         <input type="text" id="name-input" placeholder="npr. Eugen" maxlength="16" autocomplete="off" value="${escHtml(joinNameDraft)}">
       </div>
       ${accountBoxHTML()}
@@ -1640,13 +1686,38 @@ function joinScreenHTML(){
 
 let joinNameDraft = '';
 
+function joinGame(name, avatar, nameInput){
+  const existingId = Object.keys(G.players).find(pid => (G.players[pid].name||'').trim().toLowerCase() === name.toLowerCase());
+  let useId = uid();
+  if(existingId){
+    if(G.presence[existingId]){
+      alert(`Ime "${name}" je trenutno zauzeto - netko ga upravo koristi na drugom uređaju. Odaberi drugo ime.`);
+      if(nameInput) nameInput.focus();
+      return;
+    }
+    const resume = confirm(`Već postoji "${name}" u igri (trenutno offline). Želiš li nastaviti odakle si stao/la (zadržati svoje bodove)?`);
+    if(resume) useId = existingId;
+  }
+  joinStep = 'select';
+  joinNameDraft = '';
+  ME = { id: useId, name, role: 'player', avatar: avatar || '' };
+  saveSession();
+  render();
+}
+
 function bindJoin(){
   document.getElementById('btn-signin')?.addEventListener('click', signInGoogle);
   renderGsiButton();
   document.getElementById('btn-signout')?.addEventListener('click', signOutGoogle);
   document.getElementById('btn-stats')?.addEventListener('click', ()=>{ statsView = true; render(); });
+  document.getElementById('btn-edit-profile')?.addEventListener('click', ()=>{ startProfileEdit(true); });
   document.getElementById('btn-role-player').addEventListener('click', ()=>{
-    if(AUTH_USER && !joinNameDraft) joinNameDraft = firstName(AUTH_USER.name);
+    if(AUTH_USER){
+      // prijavljen: profil je već napravljen -> ulazi izravno; inače prvo profil
+      if(MY_PROFILE && MY_PROFILE.name){ joinGame(MY_PROFILE.name, MY_PROFILE.avatar, null); }
+      else { startProfileEdit(false); }
+      return;
+    }
     joinStep = 'name-entry';
     render();
     const input = document.getElementById('name-input');
@@ -1660,22 +1731,7 @@ function bindJoin(){
     const doJoin = ()=>{
       const name = input.value.trim();
       if(!name) { input.focus(); return; }
-      const existingId = Object.keys(G.players).find(pid => (G.players[pid].name||'').trim().toLowerCase() === name.toLowerCase());
-      let useId = uid();
-      if(existingId){
-        if(G.presence[existingId]){
-          alert(`Ime "${name}" je trenutno zauzeto - netko ga upravo koristi na drugom uređaju. Odaberi drugo ime.`);
-          input.focus();
-          return;
-        }
-        const resume = confirm(`Već postoji "${name}" u igri (trenutno offline). Želiš li nastaviti odakle si stao/la (zadržati svoje bodove)?`);
-        if(resume) useId = existingId;
-      }
-      joinStep = 'select';
-      joinNameDraft = '';
-      ME = { id: useId, name, role: 'player' };
-      saveSession();
-      render();
+      joinGame(name, '', input);
     };
     btn?.addEventListener('click', doJoin);
     input.addEventListener('keydown', e=>{ if(e.key==='Enter') doJoin(); });
@@ -1694,6 +1750,81 @@ function bindJoin(){
     ME = { id: uid(), name: null, role: 'display' };
     saveSession();
     render();
+  });
+}
+
+/* ---------- Profil (samo za prijavljene): ime + slika, sprema se uz Google račun ---------- */
+let MY_PROFILE = null;          // { name, avatar } iz stats/{uid}/profile
+let profileLoadedUid = null;    // za kojeg je uid-a profil učitan
+let profileRef = null;
+let profileEditing = false;     // otvoren je ekran za uređivanje profila
+let profileIsEdit = false;      // true = uređuje postojeći (može Odustati)
+let profDraft = null;           // { name, avatar }
+let profSaving = false;
+
+function needsProfile(){
+  return !!(AUTH_USER && profileLoadedUid === AUTH_USER.uid && !(MY_PROFILE && MY_PROFILE.name));
+}
+function watchProfile(){
+  if(profileRef){ profileRef.off(); profileRef = null; }
+  MY_PROFILE = null; profileLoadedUid = null;
+  if(!AUTH_USER){ profileEditing = false; profDraft = null; return; }
+  const uidNow = AUTH_USER.uid;
+  profileRef = db.ref('stats/' + uidNow + '/profile');
+  profileRef.on('value', snap => {
+    MY_PROFILE = snap.val() || null;
+    profileLoadedUid = uidNow;
+    render();
+  }, () => { profileLoadedUid = uidNow; render(); });
+}
+function startProfileEdit(isEdit){
+  profileIsEdit = !!isEdit;
+  profileEditing = true;
+  profDraft = { name: (MY_PROFILE && MY_PROFILE.name) || firstName(AUTH_USER && AUTH_USER.name), avatar: (MY_PROFILE && MY_PROFILE.avatar) || '' };
+  render();
+}
+function profileScreenHTML(){
+  const d = profDraft || { name:'', avatar:'' };
+  return `
+    <div style="padding-top:12px;">
+      <div class="eyebrow" style="text-align:center;">${profileIsEdit ? 'Uredi profil' : 'Dobrodošao/la! Napravi svoj profil'}</div>
+      <h1 class="title-hero" style="text-align:center;">Tvoj profil</h1>
+      <p class="sub" style="text-align:center;">Ime i sliku biraš jednom, pamte se uz tvoj Google račun, a možeš ih promijeniti kad god želiš.</p>
+      <div class="card">
+        <div class="avatar-pick">
+          ${avatarHTML({ name: d.name || '?', avatar: d.avatar })}
+          <div style="flex:1;">
+            <button class="ghost small" id="btn-avatar-photo" style="width:auto;">📷 Moja slika</button>
+            ${d.avatar ? '<button class="ghost small" id="btn-avatar-clear" style="width:auto; margin-left:6px;">Ukloni</button>' : ''}
+          </div>
+        </div>
+        <div class="emoji-row">${AVATAR_EMOJI.map(e=>`<button type="button" class="emo-pick ${d.avatar==='e:'+e?'sel':''}" data-e="${e}">${e}</button>`).join('')}</div>
+        <div style="margin:14px 0 8px; font-weight:600; font-size:14px; color:var(--muted);">Kako se želiš zvati?</div>
+        <input type="text" id="prof-name" placeholder="npr. Eugen" maxlength="16" autocomplete="off" value="${escHtml(d.name)}">
+      </div>
+    </div>
+    <div class="footer-bar"><div class="inner">
+      <button class="primary" id="btn-prof-save" ${profSaving?'disabled':''}>Spremi profil</button>
+      ${profileIsEdit ? '<button class="ghost" id="btn-prof-cancel" style="margin-top:8px;">Odustani</button>' : ''}
+    </div></div>`;
+}
+function bindProfile(){
+  const nameEl = document.getElementById('prof-name');
+  nameEl?.addEventListener('input', ()=>{ profDraft.name = nameEl.value; });
+  document.getElementById('btn-avatar-photo')?.addEventListener('click', ()=> document.getElementById('avatar-file').click());
+  document.getElementById('btn-avatar-clear')?.addEventListener('click', ()=>{ profDraft.avatar = ''; lastRenderKey = null; render(); });
+  document.querySelectorAll('.emo-pick').forEach(b=> b.addEventListener('click', ()=>{ profDraft.avatar = 'e:' + b.dataset.e; lastRenderKey = null; render(); }));
+  document.getElementById('btn-prof-cancel')?.addEventListener('click', ()=>{ profileEditing = false; profDraft = null; render(); });
+  document.getElementById('btn-prof-save')?.addEventListener('click', async ()=>{
+    const name = (nameEl.value || '').trim();
+    if(!name){ nameEl.focus(); return; }
+    profSaving = true;
+    try{
+      await db.ref('stats/' + AUTH_USER.uid + '/profile').update({ name, avatar: profDraft.avatar || '', updated: Date.now() });
+      profileEditing = false; profDraft = null;
+    }catch(e){ toast('Profil nije spremljen (provjeri pravila baze za "stats")'); }
+    profSaving = false;
+    lastRenderKey = null; render();
   });
 }
 
@@ -1838,7 +1969,7 @@ function noHostScreenHTML(players){
   const active = activePlayers(players);
   const list = Object.values(active).map(p=>`
     <div class="player-chip"><div class="name-row">
-      <div class="avatar">${initials(p.name)}</div><div>${p.name || 'Igrač'}</div>
+      ${avatarHTML(p)}<div>${p.name || 'Igrač'}</div>
     </div></div>`).join('');
   return `
     <div style="padding-top:12px;">
@@ -1861,7 +1992,7 @@ function hostScreenHTML(state, players, scores){
   if(state.phase === 'lobby'){
     const list = Object.values(activePlayers(players)).map(p=>`
       <div class="player-chip"><div class="name-row">
-        <div class="avatar">${initials(p.name)}</div><div>${p.name || 'Igrač'}</div>
+        ${avatarHTML(p)}<div>${p.name || 'Igrač'}</div>
       </div></div>`).join('');
 
     const quizIds = Object.keys(G.quizzes);
@@ -1995,7 +2126,7 @@ function hostScreenHTML(state, players, scores){
           return `
             <div class="player-chip" style="align-items:center;">
               <div class="name-row" style="flex:1; min-width:0;">
-                <div class="avatar">${initials(name)}</div>
+                ${avatarHTML(players[pid])}
                 <div style="min-width:0;">
                   <div style="font-weight:600;">${name}</div>
                   <div style="color:var(--muted); font-size:13px;">🙅 nije htio/htjela odgovoriti</div>
@@ -2010,7 +2141,7 @@ function hostScreenHTML(state, players, scores){
         return `
           <div class="player-chip" style="align-items:center;">
             <div class="name-row" style="flex:1; min-width:0;">
-              <div class="avatar">${initials(name)}</div>
+              ${avatarHTML(players[pid])}
               <div style="min-width:0;">
                 <div style="font-weight:600;">${name}</div>
                 <div style="color:var(--muted); font-size:13px; word-break:break-word;">"${ans.value}"${q.type==='clues' ? ` · na natuknici ${ans.cluesOpen||5}` : ''}</div>
@@ -2115,7 +2246,7 @@ function playerScreenHTML(state, players, scores){
     const active = activePlayers(players);
     const list = Object.keys(active).map(pid=>`
       <div class="player-chip"><div class="name-row">
-        <div class="avatar">${initials(active[pid].name)}</div><div>${active[pid].name}${pid===ME.id?' (ti)':''}</div>
+        ${avatarHTML(active[pid])}<div>${active[pid].name}${pid===ME.id?' (ti)':''}</div>
       </div></div>`).join('');
     return `
       <div style="padding-top:12px;">
@@ -2350,7 +2481,7 @@ function displayScreenHTML(state, players, scores){
   if(!state.hostId || state.phase === 'lobby'){
     const list = Object.values(activePlayers(players)).map(p=>`
       <div class="player-chip"><div class="name-row">
-        <div class="avatar">${initials(p.name)}</div><div>${p.name || 'Igrač'}</div>
+        ${avatarHTML(p)}<div>${p.name || 'Igrač'}</div>
       </div></div>`).join('');
     return `
       <div class="stage">
@@ -2450,6 +2581,11 @@ function init(){
   loadSoundPref();
   document.getElementById('btn-home').addEventListener('click', goHome);
   document.addEventListener('click', e=>{ if(e.target && e.target.closest && e.target.closest('#btn-audio')) toggleAudio(); });
+  document.getElementById('avatar-file').addEventListener('change', async e=>{
+    const f = e.target.files && e.target.files[0]; e.target.value = '';
+    if(!f) return;
+    try{ if(profDraft){ profDraft.avatar = await resizeAvatar(f); lastRenderKey = null; render(); } }catch(err){ toast('Slika se ne može otvoriti'); }
+  });
   document.getElementById('btn-board').addEventListener('click', toggleScoreboard);
   const soundBtn = document.getElementById('btn-sound');
   soundBtn.textContent = soundOn ? '🔊' : '🔇';
