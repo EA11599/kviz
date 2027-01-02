@@ -1,8 +1,8 @@
 /* Predigra kviz: service worker.
    Mreža ima prednost (da uvijek dobiješ najnoviju verziju nakon uploada na GitHub);
    spremljena kopija služi samo kad nema veze. Firebase i vanjske skripte se ne diraju. */
-const CACHE = 'predigra-v1';
-const SHELL = ['./', 'index.html', 'config.js', 'qrcode.js', 'manifest.webmanifest',
+const CACHE = 'predigra-v2';
+const SHELL = ['./', 'index.html', 'config.js', 'i18n.js', 'qrcode.js', 'manifest.webmanifest',
   'favicon-32.png', 'favicon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
