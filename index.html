@@ -1692,6 +1692,7 @@ function partyCalloutHTML(players, scores){
 
 function breakScreenHTML(q, players, scores, opts){
   opts = opts || {};
+  const roundNote = q.powerRound ? '<div class="type-badge badge-special" style="display:block; text-align:center; font-size:16px; padding:12px; margin:10px 0;">⚡ U ovoj rundi možete koristiti posebne moći (svaku jednom)</div>' : '';
   const board = `
     <div class="card" style="text-align:left; margin-top:16px;">
       <div style="font-weight:600; font-size:14px; color:var(--muted); margin-bottom:10px;">Ljestvica</div>
@@ -1708,7 +1709,8 @@ function breakScreenHTML(q, players, scores, opts){
         <div class="sc-main">
           <div class="sc-head"><div class="eyebrow">Pauza</div></div>
           <div class="stage-q break-q">${q.text}</div>
-          <div class="break-emoji">🍹</div>
+          <div class="break-emoji">${q.powerRound ? '⚡' : '🍹'}</div>
+          ${roundNote}
           ${toastBlock}
           ${partyCalloutHTML(players, scores)}
         </div>
@@ -1722,8 +1724,9 @@ function breakScreenHTML(q, players, scores, opts){
   return `
     <div style="padding-top:${opts.isHost?'12':'20'}px; text-align:center;">
       ${opts.isHost ? `<div class="eyebrow">Pauza <span class="badge-host">HOST</span></div>` : ''}
-      <div class="big-emoji pop-in">🍹</div>
+      <div class="big-emoji pop-in">${q.powerRound ? '⚡' : '🍹'}</div>
       <h1 class="title-hero">${q.text}</h1>
+      ${roundNote}
       ${toastBlock}
       ${partyCalloutHTML(players, scores)}
       ${board}
@@ -1746,15 +1749,16 @@ async function resetGame(){
   await db.ref('playerClues').set(null);
   await db.ref('powers').set(null);
   await db.ref('powerUse').set(null);
+  await db.ref('easyUsed').set(null);
 }
 
 
 /* ---------- Posebne moći ---------- */
 const ODOH_POINTS = 2;
 const POWERS = [
-  { key:'lakse',   icon:'🤝', title:'Jel se možemo dogovorit nekako', desc:'Lakše pitanje za moju ekipu.', verbal:true },
+  { key:'lakse',   icon:'🤝', title:'Jel se možemo dogovorit nekako', desc:'Lakše pitanje za moju ekipu.', verbal:true, shows:'easy' },
   { key:'trojni',  icon:'2️⃣', title:'Trojni dvojček', desc:'Biram dva protivnika koji se bore za bodove.', verbal:true },
-  { key:'help',    icon:'❓', title:'Pls help', desc:'Pitam voditelja za hint.', verbal:true },
+  { key:'help',    icon:'❓', title:'Pls help', desc:'Pitam voditelja za hint.', verbal:true, shows:'hint' },
   { key:'badluck', icon:'😈', title:'Bad luck champ', desc:'Oduzimam pravo na odgovor jednom protivniku.', target:true, needsOpen:true },
   { key:'party',   icon:'🎈', title:'Party mode activated', desc:'Prepisujem odgovor od protivnika po izboru.', target:true, needsOpen:true },
   { key:'dvaput',  icon:'✌️', title:'Fata je Fata, al\' dvaput je dvaput', desc:'Dva pokušaja za točno rješenje.', needsOpen:true },
@@ -1765,6 +1769,27 @@ function powerDef(key){ return POWERS.find(p => p.key === key); }
 function pName(pid){ return escHtml((G.players[pid] && G.players[pid].name) || 'Igrač'); }
 function myUnusedPowers(){ const used = (ME && G.powers[ME.id]) || {}; return POWERS.filter(p => used[p.key] === undefined); }
 
+// Tko smije vidjeti hint / lakše pitanje: igrač koji je iskoristio moć, voditelj i veliki ekran (ne ostali igrači)
+function powerDetailHTML(pid, u, d){
+  if(!d.shows) return '';
+  const role = ME && ME.role;
+  const allowed = role === 'host' || role === 'display' || (ME && ME.id === pid);
+  if(!allowed) return '';
+  const box = inner => `<div style="margin:6px 0 2px; padding:8px 10px; background:rgba(255,255,255,.08); border-radius:6px; font-weight:400; text-align:left;">${inner}</div>`;
+  if(d.shows === 'hint'){
+    const q = (activeQuiz().questions || [])[G.state.qIndex];
+    return q && q.hint ? box('Hint: <strong>' + escHtml(q.hint) + '</strong>') : box('Za ovo pitanje nema zapisanog hinta, voditelj ga daje usmeno.');
+  }
+  const e = typeof u.easy === 'number' ? (activeQuiz().easy || [])[u.easy] : null;
+  if(!e) return box('Nema lakših pitanja u ovom kvizu, voditelj smišlja lakše pitanje.');
+  let html = '<strong>' + escHtml(e.text) + '</strong>';
+  if(e.type === 'mc') html += '<div style="margin-top:4px;">' + (e.options || []).map((o,k) => 'ABCD'[k] + ') ' + escHtml(o)).join('<br>') + '</div>';
+  if(role === 'host'){
+    const ans = e.type === 'mc' ? 'ABCD'[e.correct] + ') ' + (e.options || [])[e.correct] : e.correct + (e.unit ? ' ' + e.unit : '');
+    html += '<div style="margin-top:4px; color:var(--teal,#60A5FA);">Točan odgovor: ' + escHtml(String(ans)) + '</div>';
+  }
+  return box(html);
+}
 function powerBannerHTML(){
   const rows = Object.keys(G.powerUse || {}).map(pid => {
     const u = G.powerUse[pid]; const d = powerDef(u.key); if(!d) return '';
@@ -1775,7 +1800,8 @@ function powerBannerHTML(){
     else if(u.key === 'stop') extra = ' → nitko ne odgovara, pitanje se preskače';
     else if(u.key === 'dvaput') extra = ' → ima dva pokušaja';
     else if(d.verbal) extra = ' \u2014 ' + d.desc;
-    return `<div>${d.icon} <strong>${pName(pid)}</strong>: ${escHtml(d.title)}${extra}</div>`;
+    const detail = powerDetailHTML(pid, u, d);
+    return `<div>${d.icon} <strong>${pName(pid)}</strong>: ${escHtml(d.title)}${extra}${detail}</div>`;
   }).join('');
   return rows ? `<div class="power-banner">⚡ ${rows}</div>` : '';
 }
@@ -1793,8 +1819,18 @@ function powerBlockFor(pid){
   return null;
 }
 
+// Moći rade samo u „rundi s moćima": od pauze tipa moci do sljedeće pauze. Kviz bez takve pauze: moći rade cijelo vrijeme.
+function powerRoundActive(qIndex){
+  const qs = activeQuiz().questions || [];
+  if(!qs.some(x => x && x.type === 'break' && x.powerRound)) return true;
+  for(let j = Math.min(qIndex, qs.length - 1); j >= 0; j--){
+    if(qs[j] && qs[j].type === 'break') return !!qs[j].powerRound;
+  }
+  return false;
+}
 function powerButtonHTML(q, answered){
   if(!ME || ME.role !== 'player' || G.state.phase !== 'question' || !q || q.type === 'break') return '';
+  if(!powerRoundActive(G.state.qIndex)) return '';
   if(G.powerUse[ME.id]) return '';
   const left = myUnusedPowers().length;
   if(!left) return '';
@@ -1832,10 +1868,22 @@ function pickPowerTarget(def){
 }
 async function usePower(def, target){
   const qi = G.state.qIndex;
+  if(!powerRoundActive(qi)){ closePowerModal(); return; }
   if(G.powerUse[ME.id] || (G.powers[ME.id] || {})[def.key] !== undefined){ closePowerModal(); return; }
   const rec = { key: def.key, ts: firebase.database.ServerValue.TIMESTAMP };
   if(target) rec.target = target;
   const upd = {};
+  if(def.key === 'lakse'){
+    const easy = activeQuiz().easy || [];
+    if(easy.length){
+      const used = (await db.ref('easyUsed').once('value')).val() || {};
+      let free = easy.map((_, i) => i).filter(i => !used[i]);
+      if(!free.length) free = easy.map((_, i) => i);
+      const pick = free[Math.floor(Math.random() * free.length)];
+      rec.easy = pick;
+      upd['easyUsed/' + pick] = true;
+    }
+  }
   upd['powerUse/' + qi + '/' + ME.id] = rec;
   upd['powers/' + ME.id + '/' + def.key] = qi;
   closePowerModal();
@@ -3339,7 +3387,7 @@ function syncPauseUI(){
 let previewOpen = false, previewSig = '';
 function previewQHTML(q, i){
   if(!q) return '';
-  const tl = q.type === 'break' ? 'Pauza' : (TYPE_LABELS[q.type] || q.type);
+  const tl = q.type === 'break' ? (q.powerRound ? 'Runda s moćima' : 'Pauza') : (TYPE_LABELS[q.type] || q.type);
   let body = '';
   if(q.type === 'mc'){
     body = '<div class="pv-opts">' + (q.options || []).map((o, k)=>'<div class="pv-opt ' + (k === q.correct ? 'ok' : '') + '"><b>' + 'ABCD'[k] + '</b>' + esc2(o) + '</div>').join('') + '</div>';

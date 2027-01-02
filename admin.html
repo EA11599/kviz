@@ -192,6 +192,7 @@ let selectedQuizId = null;
 const openFolds = new Set();
 function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 const TYPE_LABEL = { mc:'ABCD', open:'Klasično', num:'Broj', clues:'Natuknice', break:'Pauza' };
+const typeLabel = q => (q.type === 'break' && q.powerRound) ? 'Runda s moćima' : (TYPE_LABEL[q.type] || q.type);
 function foldOpen(k){ return openFolds.has(k) ? 'open' : ''; }
 function quizSummary(q){
   const qs = q.questions || [];
@@ -262,10 +263,21 @@ function parseImportRows(rows){
   const errors = [];
   rows.forEach((row, i)=>{
     const rowNum = i + 2; // +2 jer red 1 je zaglavlje, a i je 0-indeksiran
+    const hintTxt = String(row.hint || '').trim();
+    let isEasy = ['DA','LAKO','YES'].includes(String(row.lako || '').trim().toUpperCase());
+    const pushQ = q => {
+      if(q.type !== 'break'){
+        if(hintTxt) q.hint = hintTxt;
+        if(isEasy && q.type !== 'clues') q.easy = true;
+      }
+      questions.push(q);
+    };
     const pitanje = String(row.pitanje || '').trim();
-    const tipRaw = String(row.tip || '').trim().toLowerCase();
+    let tipRaw = String(row.tip || '').trim().toLowerCase();
+    if(tipRaw.indexOf('lako_') === 0){ isEasy = true; tipRaw = tipRaw.slice(5); }   // lako_abcd, lako_klasicno, lako_broj
+    if(tipRaw === 'moci'){ questions.push({ type:'break', text: pitanje || 'Runda s moćima! ⚡', powerRound:true }); return; }
     if(tipRaw === 'pauza'){
-      questions.push({ type:'break', text: pitanje || 'Pauza! 🍹' });
+      pushQ({ type:'break', text: pitanje || 'Pauza! 🍹' });
       return;
     }
     if(!pitanje) return; // prazan red, preskoči tiho
@@ -278,16 +290,16 @@ function parseImportRows(rows){
       const letterIdx = 'ABCD'.indexOf(String(row.tocno || '').trim().toUpperCase());
       const correctNum = (String(row.tocno || '').trim().length === 1 && letterIdx >= 0) ? letterIdx + 1 : parseInt(row.tocno, 10);
       if(!correctNum || correctNum < 1 || correctNum > 4){ errors.push(`Redak ${rowNum}: 'tocno' mora biti broj 1-4.`); return; }
-      questions.push({ type:'mc', text: pitanje, options: opts, correct: correctNum - 1, category: kategorija, ...mfProp(row) });
+      pushQ({ type:'mc', text: pitanje, options: opts, correct: correctNum - 1, category: kategorija, ...mfProp(row) });
     } else if(tip === 'broj'){
       const correctNum = parseFloat(row.tocno);
       if(isNaN(correctNum)){ errors.push(`Redak ${rowNum}: 'tocno' mora biti broj.`); return; }
-      questions.push({ type:'num', text: pitanje, correct: correctNum, unit: String(row.jedinica||'').trim(), category: kategorija, ...mfProp(row) });
+      pushQ({ type:'num', text: pitanje, correct: correctNum, unit: String(row.jedinica||'').trim(), category: kategorija, ...mfProp(row) });
     } else if(tip === 'klasicno'){
       const correctText = String(row.tocno || '').trim();
       if(!correctText){ errors.push(`Redak ${rowNum}: 'tocno' ne smije biti prazno.`); return; }
       const special = String(row.posebna_kategorija || '').trim().toUpperCase() === 'DA';
-      questions.push({ type:'open', text: pitanje, correct: correctText, special, category: kategorija, ...mfProp(row) });
+      pushQ({ type:'open', text: pitanje, correct: correctText, special, category: kategorija, ...mfProp(row) });
     } else if(tip === 'natuknice'){
       const clues = ['natuknica1','natuknica2','natuknica3','natuknica4','natuknica5'].map(k => String(row[k] || '').trim());
       const mf = rowMediaFiles(row);
@@ -299,7 +311,7 @@ function parseImportRows(rows){
       } else if(clues.some(c=>!c)){ errors.push(`Redak ${rowNum}: nedostaje jedna od 5 natuknica.`); return; }
       const correctText = String(row.tocno || '').trim();
       if(!correctText){ errors.push(`Redak ${rowNum}: 'tocno' ne smije biti prazno.`); return; }
-      questions.push({ type:'clues', text: pitanje, clues, correct: correctText, category: kategorija, ...(mf ? { mediaFiles: mf } : {}) });
+      pushQ({ type:'clues', text: pitanje, clues, correct: correctText, category: kategorija, ...(mf ? { mediaFiles: mf } : {}) });
     } else {
       errors.push(`Redak ${rowNum}: stupac 'tip' mora biti 'abcd', 'klasicno', 'broj', 'natuknice' ili 'pauza' (piše '${row.tip||''}').`);
     }
@@ -427,7 +439,7 @@ async function parsePptx(file){
       pitanje: title || '', tip: data.tip, opcijaA: data.opcijaA || '', opcijaB: data.opcijaB || '', opcijaC: data.opcijaC || '', opcijaD: data.opcijaD || '',
       tocno: data.tocno || '', jedinica: data.jedinica || '', posebna_kategorija: data.posebna_kategorija || '',
       natuknica1: data.natuknica1 || '', natuknica2: data.natuknica2 || '', natuknica3: data.natuknica3 || '', natuknica4: data.natuknica4 || '', natuknica5: data.natuknica5 || '',
-      kategorija: data.kategorija || '', slika: '', zvuk: '', plocice: data.plocice || '', zvuk_start: data.zvuk_start || '', zvuk_trajanje: data.zvuk_trajanje || ''
+      kategorija: data.kategorija || '', hint: data.hint || '', lako: data.lako || '', slika: '', zvuk: '', plocice: data.plocice || '', zvuk_start: data.zvuk_start || '', zvuk_trajanje: data.zvuk_trajanje || ''
     };
     if(data.slika && !bestImg) warnings.push(`Slajd ${slideNo}: u Bilješkama je 'slika:' ali na slajdu nema slike - umetni sliku na slajd.`);
     const addFile = async (r, kind) => {
@@ -474,6 +486,13 @@ function handleImportFile(file){
       const ws = wb.Sheets[sheetName];
       const rows = XLSX.utils.sheet_to_json(ws, { defval:'' });
       const result = parseImportRows(rows);
+      // kartica s lakšim pitanjima (za moć „Jel se možemo dogovorit nekako“): Lako / Easy / Lakša pitanja
+      const easyName = wb.SheetNames.find(n => ['lako','easy','lakša pitanja','laksa pitanja'].includes(n.trim().toLowerCase()));
+      if(easyName && easyName !== sheetName){
+        const er = parseImportRows(XLSX.utils.sheet_to_json(wb.Sheets[easyName], { defval:'' }));
+        er.questions.filter(q => q.type !== 'break' && q.type !== 'clues').forEach(q => { q.easy = true; result.questions.push(q); });
+        er.errors.forEach(m => result.errors.push('Kartica Lako: ' + m));
+      }
       parsedQuestions = result.questions;
       parsedErrors = result.errors;
       render();
@@ -660,7 +679,9 @@ async function doImport(){
     if(c.mediaFiles){ c.media = buildMediaRef(c.mediaFiles, mediaIds); delete c.mediaFiles; }
     return c;
   });
-  const cleanForQuiz = withCategory.map(({category, ...rest}) => rest);
+  const easyQs = withCategory.filter(q => q.easy).map(({category, easy, ...rest}) => rest);
+  const mainQs = withCategory.filter(q => !q.easy);
+  const cleanForQuiz = mainQs.map(({category, easy, ...rest}) => rest);
 
   let targetId = importTarget;
   if(importTarget === 'new'){
@@ -671,9 +692,10 @@ async function doImport(){
   const quiz = QUIZZES[targetId] || { title:'', questions: [] };
   const merged = (quiz.questions || []).concat(cleanForQuiz);
   await db.ref('quizzes/' + targetId + '/questions').set(merged);
+  if(easyQs.length) await db.ref('quizzes/' + targetId + '/easy').set((quiz.easy || []).concat(easyQs));
 
   const poolUpdates = {};
-  withCategory.forEach(q=>{
+  mainQs.forEach(q=>{
     const poolId = uid();
     poolUpdates[poolId] = { ...q, addedAt: Date.now() };
   });
@@ -683,7 +705,7 @@ async function doImport(){
   parsedQuestions = [];
   parsedErrors = [];
   mediaFileMap = {};
-  toast(`Uvezeno ${cleanForQuiz.length} pitanja`);
+  toast(`Uvezeno ${cleanForQuiz.length} pitanja` + (easyQs.length ? ` + ${easyQs.length} lakših` : ''));
 }
 
 async function generateRandomQuiz(){
@@ -809,9 +831,11 @@ function render(){
       } else if(q.type === 'open'){
         body = `<div class="qmeta">Točno: <b>${esc(q.correct)}</b>${q.special ? ' · posebna kategorija (3 / -1)' : ''}</div>`;
       } else {
-        body = '<div class="qmeta">Prikazuje ljestvicu.</div>';
+        body = '<div class="qmeta">' + (q.powerRound ? 'Prikazuje ljestvicu. Od ovdje do sljedeće pauze igrači mogu koristiti moći.' : 'Prikazuje ljestvicu.') + '</div>';
       }
-      const tags = `<span class="tag t-${q.type}">${TYPE_LABEL[q.type]||q.type}</span>`
+      if(q.hint) body += `<div class="qmeta">Hint: <b>${esc(q.hint)}</b></div>`;
+      const tags = `<span class="tag t-${q.type}">${typeLabel(q)}</span>`
+        + (q.hint ? '<span class="tag t-img">hint</span>' : '')
         + (q.media && q.media.image ? '<span class="tag t-img">slika</span>' : '')
         + (q.media && q.media.tiles ? '<span class="tag t-img">pločice</span>' : '')
         + (q.media && q.media.audio ? '<span class="tag t-aud">zvuk</span>' : '');
@@ -835,6 +859,12 @@ function render(){
         ${items || '<p class="sub">Još nema pitanja u ovom kvizu.</p>'}
       </div>
 
+      <div class="card">
+        <h3>Lakša pitanja (${(quiz.easy||[]).length})</h3>
+        <p class="sub">Za moć „Jel se možemo dogovorit nekako“: kad je igrač iskoristi, prikaže mu se jedno nasumično od ovih pitanja. Dodaješ ih u obrascu ispod (kvačica „Lakše pitanje“) ili u predlošku (stupac lako = DA).</p>
+        ${(quiz.easy||[]).map((q,i)=>`<div class="q-item"><div class="qtext">${esc(q.text)}</div><div class="qmeta">Točno: <b>${esc(q.type==='mc' ? (q.options||[])[q.correct] : q.correct)}${q.unit ? ' ' + esc(q.unit) : ''}</b></div><div style="margin-top:8px;"><button class="small danger" data-del-easy="${i}">Obriši</button></div></div>`).join('') || '<p class="sub">Još nema lakših pitanja.</p>'}
+      </div>
+
       <details class="card fold" data-fold="addq" ${foldOpen('addq')}>
         <summary><h3>Dodaj novo pitanje</h3></summary>
         <div class="type-toggle">
@@ -843,12 +873,14 @@ function render(){
           <button type="button" id="type-num" class="${newQType==='num'?'active':''}">Procjena</button>
           <button type="button" id="type-clues" class="${newQType==='clues'?'active':''}">Natuknice</button>
           <button type="button" id="type-break" class="${newQType==='break'?'active':''}">⏸️ Pauza</button>
+          <button type="button" id="type-powers" class="${newQType==='powers'?'active':''}">⚡ Runda s moćima</button>
         </div>
-        ${ newQType === 'break' ? `
-          <label>Poruka za pauzu (opcionalno)</label>
+        ${ (newQType === 'break' || newQType === 'powers') ? `
+          <label>${newQType === 'powers' ? 'Poruka za početak runde s moćima (opcionalno)' : 'Poruka za pauzu (opcionalno)'}</label>
           <input type="text" id="break-text" placeholder="npr. Predah - pogledajte ljestvicu! 🍹">
           <p class="sub">Prikazat će se ljestvica; u party modu i tko je zadnji i mora piti.</p>
-          <button class="primary" id="btn-add-break">Dodaj pauzu</button>
+          ${ newQType === 'powers' ? '<p class="sub">Igrači smiju koristiti posebne moći samo u ovoj rundi: od ove pauze do sljedeće pauze (ili kraja kviza).</p>' : ''}
+          <button class="primary" id="btn-add-break">${newQType === 'powers' ? 'Dodaj rundu s moćima' : 'Dodaj pauzu'}</button>
         ` : `
         <label>${newQType === 'clues' ? 'Naslov / tema (npr. "Tko je ova osoba?")' : 'Tekst pitanja'}</label>
         <textarea id="new-q-text" rows="2" placeholder="npr. Koji je najveći planet u Sunčevom sustavu?"></textarea>
@@ -878,6 +910,10 @@ function render(){
           <label>Natuknica 5 (najlakša)</label><input type="text" id="clue-4" placeholder="Peta, najlakša natuknica">
           <label>Točan odgovor</label><input type="text" id="correct-text" placeholder="npr. Nikola Tesla">
         `}
+        <label>Hint (neobavezno, za moć „Pls help“)</label><input type="text" id="q-hint" placeholder="npr. Počinje slovom C">
+        ${ newQType !== 'clues' ? `<label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+          <input type="checkbox" id="q-easy" style="width:auto; margin:0;"> Lakše pitanje (za moć „Jel se možemo dogovorit nekako“)
+        </label>` : ''}
         <button class="primary" id="btn-add-q">Dodaj pitanje</button>
         `}
       </details>
@@ -1072,13 +1108,14 @@ function bind(){
   document.getElementById('type-open')?.addEventListener('click', ()=>{ newQType='open'; render(); });
   document.getElementById('type-clues')?.addEventListener('click', ()=>{ newQType='clues'; render(); });
   document.getElementById('type-break')?.addEventListener('click', ()=>{ newQType='break'; render(); });
+  document.getElementById('type-powers')?.addEventListener('click', ()=>{ newQType='powers'; render(); });
   document.getElementById('btn-add-break')?.addEventListener('click', async ()=>{
     const text = document.getElementById('break-text').value.trim();
     const quiz = QUIZZES[selectedQuizId];
     const questions = (quiz.questions || []).slice();
-    questions.push({ type:'break', text: text || 'Pauza! 🍹' });
+    questions.push(newQType === 'powers' ? { type:'break', text: text || 'Runda s moćima! ⚡', powerRound:true } : { type:'break', text: text || 'Pauza! 🍹' });
     await db.ref('quizzes/' + selectedQuizId + '/questions').set(questions);
-    toast('Pauza dodana');
+    toast(newQType === 'powers' ? 'Runda s moćima dodana' : 'Pauza dodana');
   });
 
   document.querySelectorAll('[data-del-q]').forEach(btn=>{
@@ -1089,6 +1126,16 @@ function bind(){
       questions.splice(idx, 1);
       await db.ref('quizzes/' + selectedQuizId + '/questions').set(questions);
       toast('Pitanje obrisano');
+    });
+  });
+
+  document.querySelectorAll('[data-del-easy]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const quiz = QUIZZES[selectedQuizId];
+      const easy = (quiz.easy || []).slice();
+      easy.splice(parseInt(btn.dataset.delEasy, 10), 1);
+      await db.ref('quizzes/' + selectedQuizId + '/easy').set(easy.length ? easy : null);
+      toast('Obrisano');
     });
   });
 
@@ -1121,7 +1168,14 @@ function bind(){
       newQuestion = { type:'num', text, correct: correctNum, unit };
     }
 
+    const hintVal = (document.getElementById('q-hint') || {}).value;
+    if(hintVal && hintVal.trim()) newQuestion.hint = hintVal.trim();
     const quiz = QUIZZES[selectedQuizId];
+    if(newQType !== 'clues' && document.getElementById('q-easy') && document.getElementById('q-easy').checked){
+      await db.ref('quizzes/' + selectedQuizId + '/easy').set((quiz.easy || []).concat([newQuestion]));
+      toast('Lakše pitanje dodano');
+      return;
+    }
     const questions = (quiz.questions || []).slice();
     questions.push(newQuestion);
     await db.ref('quizzes/' + selectedQuizId + '/questions').set(questions);
