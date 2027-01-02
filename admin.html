@@ -141,6 +141,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="config.js"></script>
 <script>
+const __EN = window.I18N && I18N.lang === "en";
+const TPL_X = __EN ? "question_template.xlsx" : "predlozak_pitanja.xlsx";
+const TPL_P = __EN ? "quiz_template.pptx" : "predlozak_kviz.pptx";
 firebase.initializeApp(firebaseConfig);
 const db = firebase.database();
 
@@ -757,7 +760,7 @@ function render(){
   const importCard = `
     <div class="card">
       <h3>Uvezi pitanja iz predloška</h3>
-      <p class="sub">Popuni <a href="predlozak_pitanja.xlsx" style="color:var(--teal);">predlozak_pitanja.xlsx</a> (Excel) ili <a href="predlozak_kviz.pptx" style="color:var(--teal);">predlozak_kviz.pptx</a> (PowerPoint), spremi, i učitaj ovdje. Iz PowerPointa se slike i zvuk učitavaju sami; kod Excela ih odabereš nakon učitavanja.</p>
+      <p class="sub">Popuni <a href="${TPL_X}" style="color:var(--teal);">${TPL_X}</a> (Excel) ili <a href="${TPL_P}" style="color:var(--teal);">${TPL_P}</a> (PowerPoint), spremi, i učitaj ovdje. Iz PowerPointa se slike i zvuk učitavaju sami; kod Excela ih odabereš nakon učitavanja.</p>
       <input type="file" id="import-file" accept=".xlsx,.xls,.csv,.pptx">
       ${importPreview}
       ${mediaSectionHTML()}
